@@ -1,0 +1,21 @@
+//! Which handler a method picks. `plain/method.rs` is the same code for cargo.
+
+#![dialect(Rust)]
+
+ghost { from Rattle.rattle_http_rules.specs use chosen };
+
+/// The place of the handler for a request's method, whose own place is `method`. `has` says which places have a handler.
+/// A `HEAD` goes to `GET`'s if there is none for it. With `None` the fallback answers, which is `405` if nobody chose one.
+#[never_panics]
+pub fn choose(has: &[bool], method: Option<usize>, get: usize, head: usize) -> Option<usize>
+    ensures { result ≡ chosen has.now method get head }
+{
+    let own = method?;
+    if own < has.len() && has[own] {
+        return Some(own);
+    }
+    if own == head && get < has.len() && has[get] {
+        return Some(get);
+    }
+    None
+}

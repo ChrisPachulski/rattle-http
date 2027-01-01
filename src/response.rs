@@ -252,7 +252,7 @@ impl Redirect {
 
 impl IntoResponse for Redirect {
     fn into_response(self) -> Response {
-        match HeaderValue::from_bytes(self.location.as_bytes()) {
+        match HeaderValue::try_from(self.location.as_str()) {
             Ok(location) => (self.status, [(header::LOCATION, location)]).into_response(),
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         }

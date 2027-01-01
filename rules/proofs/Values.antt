@@ -1,0 +1,27 @@
+-- The values of a route's parameters.
+from RattleGenerated.Prelude use List, None, Option, Some, ◌≡◌
+from Rattle.rattle_http_rules.specs use with_value
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌
+from Prim.Native.Nat use ℕ
+
+abbrev pub onto : List (List ℕ) → Option (List (List ℕ)) → Option (List (List ℕ))
+onto before None = None
+onto before (Some after) = Some (before ++ after)
+
+joined : {A : Type 0} (one two three : List A) → (one ++ two) ++ three ≡ one ++ (two ++ three)
+joined [] two three = refl
+joined (x ∷ one) two three = ap (x ∷◌) (joined one two three)
+
+pub none_after : {A : Type 0} (list : List A) → list ++ [] ≡ list
+none_after [] = refl
+none_after (x ∷ list) = ap (x ∷◌) (none_after list)
+
+pub onto_with : (before : List (List ℕ)) (value : List ℕ) (after : Option (List (List ℕ)))
+    → onto before (with_value value after) ≡ onto (before ++ [ value ]) after
+onto_with before value None = refl
+onto_with before value (Some after) = ap Some (sym (joined before [ value ] after))
+
+pub onto_nothing : (after : Option (List (List ℕ))) → onto [] after ≡ after
+onto_nothing None = refl
+onto_nothing (Some after) = refl

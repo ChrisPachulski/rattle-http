@@ -1,0 +1,151 @@
+-- What the contracts of `src/` say.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, length, ⊤, ◌≡◌, ◌≢◌
+from Rattle.rattle_http_rules.types use Close, KeepAlive, Nothing, answer-Answer as Answer, answer-Lacks as Lacks, table-Route as Route
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use [], map, ◌++◌, ◌∷◌
+
+-- ---- Routes. A route is a list of pieces. A piece below 256 is that byte, 256 is a parameter, and 257 is a wildcard.
+
+-- A path's text up to its first slash, and what is left from there on.
+abbrev pub segment : List ℕ → List ℕ
+segment [] = []
+segment (byte ∷ path) = cond (eqb byte 47) [] (byte ∷ segment path)
+
+abbrev pub past : List ℕ → List ℕ
+past [] = []
+past (byte ∷ path) = cond (eqb byte 47) (byte ∷ path) (past path)
+
+abbrev pub with_value : List ℕ → Option (List (List ℕ)) → Option (List (List ℕ))
+with_value value None = None
+with_value value (Some others) = Some (value ∷ others)
+
+-- The values of a route's parameters, if it has this path. A parameter takes the text up to the next slash, and a wildcard
+-- all that is left. Neither fits at the path's end.
+abbrev pub values : (pieces path : List ℕ) → Option (List (List ℕ))
+values [] [] = Some []
+values [] (_ ∷ _) = None
+values (_ ∷ _) [] = None
+values (piece ∷ pieces) (byte ∷ path) =
+    cond (eqb piece 256) (with_value (segment (byte ∷ path)) (values pieces (past (byte ∷ path))))
+      (cond (eqb piece 257) (Some [ byte ∷ path ])
+        (cond (eqb piece byte) (values pieces path) None))
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub has_path : (pieces path : List ℕ) → Bool
+has_path pieces path = is_some (values pieces path)
+
+-- Whether the first of two routes is preferred. Where they begin to differ, a byte goes before a parameter, and that before
+-- a wildcard.
+abbrev pub precedes : (one two : List ℕ) → Bool
+precedes [] [] = false
+precedes [] (_ ∷ _) = true
+precedes (_ ∷ _) [] = false
+precedes (a ∷ one) (b ∷ two) = cond (eqb a b) (precedes one two) (ltb a b)
+
+-- Two routes that can't both be there: they are the same, or begin to differ where both have a parameter or a wildcard.
+abbrev pub clashes : (one two : List ℕ) → Bool
+clashes [] [] = true
+clashes [] (_ ∷ _) = false
+clashes (_ ∷ _) [] = false
+clashes (a ∷ one) (b ∷ two) = cond (eqb a b) (clashes one two) (leb 256 a && leb 256 b)
+
+abbrev pub route : List Route → ℕ → Route
+route routes at = get_or routes at (record { pieces = []; id = 0 })
+
+abbrev pub pieces_at : List Route → ℕ → List ℕ
+pieces_at routes at = (route routes at).pieces
+
+-- The best route comes first.
+abbrev pub IsSorted : List Route → Type 0
+IsSorted routes = (one two : ℕ) → one < two → two < length routes → precedes (pieces_at routes one) (pieces_at routes two) ≡ true
+
+-- `insert`
+abbrev pub IsInserted : Route → (old new : List Route) → Type 0
+IsInserted added old new =
+    (at : ℕ) × at ≤ length old × (new ≡ take at old ++ (added ∷ drop at old))
+    × ((other : ℕ) → other < length old → clashes (pieces_at old other) added.pieces ≡ false)
+
+abbrev pub IsRefused : (pieces : List ℕ) (id : ℕ) (old new : List Route) → Type 0
+IsRefused pieces id old new =
+    (at : ℕ) × at < length old × ((route old at).id ≡ id) × (clashes (pieces_at old at) pieces ≡ true) × (new ≡ old)
+
+-- `find`: of all routes that have the path, the one that precedes the others, with the values of its parameters.
+abbrev pub Picks : List Route → (path : List ℕ) → Option (ℕ × List (RefValue (List ℕ))) → Type 0
+Picks routes path (Some (id, all)) =
+    (at : ℕ) × at < length routes × ((route routes at).id ≡ id)
+    × (values (pieces_at routes at) path ≡ Some (map (λ it. it.now) all))
+    × ((other : ℕ) → other < length routes → other ≢ at → has_path (pieces_at routes other) path ≡ true
+        → precedes (pieces_at routes at) (pieces_at routes other) ≡ true)
+Picks routes path None = (other : ℕ) → other < length routes → has_path (pieces_at routes other) path ≡ false
+
+-- ---- The search
+
+-- What is left of a route after its first pieces, and the number that it is sorted by there.
+abbrev pub rest_at : List Route → (at depth : ℕ) → List ℕ
+rest_at routes at depth = drop depth (pieces_at routes at)
+
+abbrev pub key_of : List ℕ → ℕ
+key_of [] = 0
+key_of (piece ∷ _) = piece + 1
+
+abbrev pub key : List Route → (at depth : ℕ) → ℕ
+key routes at depth = key_of (rest_at routes at depth)
+
+abbrev pub InOrder : List Route → (from to depth : ℕ) → Type 0
+InOrder routes «from» to depth =
+    (one two : ℕ) → «from» ≤ one → one < two → two < to → precedes (rest_at routes one depth) (rest_at routes two depth) ≡ true
+
+abbrev pub HasNone : List Route → (from to depth : ℕ) → (path : List ℕ) → Type 0
+HasNone routes «from» to depth path =
+    (other : ℕ) → «from» ≤ other → other < to → has_path (rest_at routes other depth) path ≡ false
+
+abbrev pub IsFirst : List Route → (from to depth : ℕ) → (path : List ℕ) → Option ℕ → Type 0
+IsFirst routes «from» to depth path (Some at) =
+    «from» ≤ at × at < to × (has_path (rest_at routes at depth) path ≡ true) × HasNone routes «from» at depth path
+IsFirst routes «from» to depth path None = HasNone routes «from» to depth path
+
+-- ---- Methods
+
+abbrev pub chosen : (has : List Bool) (method : Option ℕ) (get head : ℕ) → Option ℕ
+chosen has None get head = None
+chosen has (Some own) get head =
+    cond (get_or has own false) (Some own) (cond (eqb own head && get_or has get false) (Some get) None)
+
+-- ---- The connection
+
+-- Whether another request may follow. A client of HTTP/1.0 has to be told so.
+abbrev pub goes_on : Answer → Bool
+goes_on it = it.can_go_on && (not it.is_to_http_10 || (it.says_keep_alive || not it.is_http_10))
+
+abbrev pub lacks : Answer → Lacks
+lacks it =
+    cond it.is_to_http_10
+      (cond (goes_on it && not it.says_keep_alive) KeepAlive Nothing)
+      (cond (it.can_go_on || (it.is_switching || it.says_close)) Nothing Close)
+
+-- What the client then reads in the `connection` headers.
+abbrev pub tells_keep_alive : Answer → Bool
+tells_keep_alive it = it.says_keep_alive || elim (lacks it) [ KeepAlive ↦ true | Close ↦ false | Nothing ↦ false ]
+
+abbrev pub tells_close : Answer → Bool
+tells_close it = it.says_close || elim (lacks it) [ KeepAlive ↦ false | Close ↦ true | Nothing ↦ false ]
+
+abbrev pub without_breaks : List ℕ → List ℕ
+without_breaks [] = []
+without_breaks (byte ∷ rest) = cond (eqb byte 13 || eqb byte 10) (without_breaks rest) (byte ∷ rest)
+
+abbrev pub starts_with : (wanted text : List ℕ) → Bool
+starts_with [] _ = true
+starts_with (_ ∷ _) [] = false
+starts_with (a ∷ wanted) (b ∷ text) = cond (eqb b a) (starts_with wanted text) false
+
+-- "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+abbrev pub preface : List ℕ
+preface = [ 80, 82, 73, 32, 42, 32, 72, 84, 84, 80, 47, 50, 46, 48, 13, 10, 13, 10, 83, 77, 13, 10, 13, 10 ]

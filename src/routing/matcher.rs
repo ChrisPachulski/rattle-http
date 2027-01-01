@@ -1,9 +1,9 @@
-//! Finds the route of a path: a radix tree with the rules and the choices of `matchit` 0.8.
-//!
-//! Static text goes before a parameter and a parameter before a wildcard. If a choice leads nowhere,
-//! the next one is tried.
+//! Reads the text of routes, as `matchit` 0.8 does, and finds the route of a path with the proved table of `rules/`.
 
 use std::fmt;
+use std::sync::Arc;
+
+use crate::rules::{PARAMETER, Table, WILDCARD};
 
 /// A route's text without its escapes: `{{` and `}}` stand for one brace, which begins no parameter.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -286,35 +286,19 @@ impl<T> Node<T> {
     }
 }
 
-/// All routes, each with a value.
-#[derive(Clone, Debug)]
-pub(crate) struct Matcher<T> {
-    root: Node<T>,
+/// The tree in which `matchit` looks for what is in a route's way. It only serves the words of a refusal: the routes
+/// themselves are in the proved table of `rules/`.
+struct Tree {
+    root: Node<()>,
 }
 
-/// A node to go back to, with the path that was left there and the number of parameters.
-struct Skipped<'n, 'p, T> {
-    node: &'n Node<T>,
-    path: &'p [u8],
-    params: usize,
-}
-
-/// The value of a path's route, and its parameters by name.
-pub(crate) type Found<'n, 'p, T> = (&'n T, Vec<(&'n str, &'p str)>);
-
-impl<T> Matcher<T> {
-    pub(crate) fn new() -> Matcher<T> {
-        Matcher {
-            root: Node::new(Kind::Static),
-        }
-    }
-
-    pub(crate) fn insert(&mut self, route: &str, value: T) -> Result<(), InsertError> {
+impl Tree {
+    fn insert(&mut self, route: &str) -> Result<(), InsertError> {
         let (route, names) = normalize(&Pattern::new(route))?;
         let mut rest: &[Part] = route.0.as_slice();
         let mut current = &mut self.root;
         if current.text.is_empty() && current.children.is_empty() {
-            return current.fill(rest, value, names);
+            return current.fill(rest, (), names);
         }
         loop {
             let common = rest
@@ -329,7 +313,7 @@ impl<T> Matcher<T> {
                 if current.value.is_some() {
                     return Err(current.conflict(&route, rest));
                 }
-                current.value = Some((value, names));
+                current.value = Some(((), names));
                 return Ok(());
             }
             rest = &rest[common..];
@@ -345,10 +329,10 @@ impl<T> Matcher<T> {
                 continue;
             }
             if !is_wild && current.kind != Kind::CatchAll {
-                return current.add_static(next.byte).fill(rest, value, names);
+                return current.add_static(next.byte).fill(rest, (), names);
             }
             if !current.has_wild_child {
-                return current.fill(rest, value, names);
+                return current.fill(rest, (), names);
             }
             current = current.children.last_mut().expect("there is a wild child");
             let len = current.prefix.0.len();
@@ -358,118 +342,89 @@ impl<T> Matcher<T> {
             }
         }
     }
+}
 
-    pub(crate) fn at<'n, 'p>(&'n self, path: &'p str) -> Option<Found<'n, 'p, T>> {
-        let mut current: &'n Node<T> = &self.root;
-        let mut rest: &'p [u8] = path.as_bytes();
-        let mut values: Vec<&'p [u8]> = Vec::new();
-        let mut skipped: Vec<Skipped<'n, 'p, T>> = Vec::new();
-        // Whether the static children of the current node were tried.
-        let mut is_back = false;
-        loop {
-            match current.step(rest, &mut values, &mut skipped, is_back) {
-                Step::Found => return current.found(values),
-                Step::To(node, path) => {
-                    current = node;
-                    rest = path;
-                    is_back = false;
-                }
-                Step::Nowhere => loop {
-                    let last = skipped.pop()?;
-                    if last.path.ends_with(rest) {
-                        values.truncate(last.params);
-                        current = last.node;
-                        rest = last.path;
-                        is_back = true;
-                        break;
-                    }
-                },
-            }
-        }
+/// Why `matchit` refuses a route, after these others.
+fn refusal(others: &[Arc<str>], route: &str) -> InsertError {
+    let mut tree = Tree { root: Node::new(Kind::Static) };
+    for other in others {
+        let _ = tree.insert(other);
+    }
+    match tree.insert(route) {
+        Err(e) => e,
+        Ok(()) => InsertError::Conflict { with: route.to_string() },
     }
 }
 
-enum Step<'n, 'p, T> {
-    /// The current node's value is that of the path.
-    Found,
-    /// Goes on with the rest of the path.
-    To(&'n Node<T>, &'p [u8]),
-    Nowhere,
-}
-
-fn text(bytes: &[u8]) -> &str {
-    // Parameters begin and end at a slash or at the end of a static text, so this can't fail.
-    std::str::from_utf8(bytes).unwrap_or("")
-}
-
-impl<T> Node<T> {
-    fn found<'n, 'p>(&'n self, values: Vec<&'p [u8]>) -> Option<Found<'n, 'p, T>> {
-        let (value, names) = self.value.as_ref()?;
-        let mut params: Vec<(&'n str, &'p str)> = Vec::with_capacity(values.len());
-        for (i, found) in values.iter().enumerate() {
-            let name = match names.get(i) {
-                Some(name) => name.as_str(),
-                // A wildcard, whose name is in `{*name}`.
-                None => text(&self.text[2..self.text.len() - 1]),
-            };
-            params.push((name, text(found)));
+/// A route's pieces, and the names of its parameters and its wildcard in order.
+fn read(route: &str) -> Result<(Vec<u16>, Vec<String>), InsertError> {
+    let parts = Pattern::new(route).0;
+    let mut pieces: Vec<u16> = Vec::with_capacity(parts.len());
+    let mut names: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    while let Some((start, end)) = find_wildcard(&parts[at..])? {
+        let (start, end) = (start + at, end + at);
+        pieces.extend(parts[at..start].iter().map(|part| u16::from(part.byte)));
+        at = end;
+        if parts[start + 1].byte != b'*' {
+            pieces.push(PARAMETER);
+            names.push(text_of(&parts[start + 1..end - 1]));
+            continue;
         }
-        Some((value, params))
+        pieces.push(WILDCARD);
+        names.push(text_of(&parts[start + 2..end - 1]));
+        if end != parts.len() {
+            return Err(InsertError::InvalidCatchAll);
+        }
+    }
+    pieces.extend(parts[at..].iter().map(|part| u16::from(part.byte)));
+    Ok((pieces, names))
+}
+
+/// All routes. `rules::Table` finds the best one of a path, which is proved.
+#[derive(Clone, Debug)]
+pub(crate) struct Matcher {
+    table: Table,
+    /// The text of each route, and the names of its parameters. Its place here is its number.
+    routes: Vec<(Arc<str>, Arc<[String]>)>,
+}
+
+/// The number of a path's route, and its parameters by name.
+pub(crate) type Found<'n, 'p> = (usize, Vec<(&'n str, &'p str)>);
+
+impl Matcher {
+    pub(crate) fn new() -> Matcher {
+        Matcher {
+            table: Table::new(),
+            routes: Vec::new(),
+        }
     }
 
-    fn step<'n, 'p>(
-        &'n self,
-        path: &'p [u8],
-        values: &mut Vec<&'p [u8]>,
-        skipped: &mut Vec<Skipped<'n, 'p, T>>,
-        is_back: bool,
-    ) -> Step<'n, 'p, T> {
-        if self.kind != Kind::Static {
-            // It took the end of the path before it became the current node.
-            return if self.value.is_some() {
-                Step::Found
-            } else {
-                Step::Nowhere
-            };
-        }
-        let Some(rest) = path.strip_prefix(self.text.as_slice()) else {
-            return Step::Nowhere;
+    /// Adds a route, whose number is how many were added before.
+    pub(crate) fn insert(&mut self, route: &str) -> Result<(), InsertError> {
+        let others = || {
+            let others: Vec<Arc<str>> = self.routes.iter().map(|(text, _)| Arc::clone(text)).collect();
+            refusal(others.as_slice(), route)
         };
-        if rest.is_empty() {
-            return if self.value.is_some() {
-                Step::Found
-            } else {
-                Step::Nowhere
-            };
-        }
-        if !is_back && let Some(i) = self.indices.iter().position(|b| *b == rest[0]) {
-            if self.has_wild_child {
-                skipped.push(Skipped {
-                    node: self,
-                    path,
-                    params: values.len(),
-                });
-            }
-            return Step::To(&self.children[i], rest);
-        }
-        if !self.has_wild_child {
-            return Step::Nowhere;
-        }
-        let Some(wild) = self.children.last() else {
-            return Step::Nowhere;
+        let Ok((pieces, names)) = read(route) else {
+            return Err(others());
         };
-        let end = match wild.kind {
-            Kind::Param => rest.iter().position(|b| *b == b'/').unwrap_or(rest.len()),
-            _ => rest.len(),
-        };
-        values.push(&rest[..end]);
-        if end == rest.len() {
-            return Step::To(wild, &rest[end..]);
+        // matchit names parameters by a letter.
+        let parameters = pieces.iter().filter(|piece| **piece == PARAMETER).count();
+        assert!(parameters <= 26, "Too many route parameters.");
+        if self.table.insert(pieces, self.routes.len()).is_err() {
+            return Err(others());
         }
-        match wild.children.first() {
-            Some(child) => Step::To(child, &rest[end..]),
-            None => Step::Nowhere,
-        }
+        self.routes.push((Arc::from(route), Arc::from(names)));
+        Ok(())
+    }
+
+    pub(crate) fn at<'n, 'p>(&'n self, path: &'p str) -> Option<Found<'n, 'p>> {
+        let (number, values) = self.table.find(path.as_bytes())?;
+        let names = self.routes[number].1.iter().map(|name| name.as_str());
+        // A value begins and ends at a slash or beside a route's text, so it is text.
+        let values = values.into_iter().map(|value| std::str::from_utf8(value).unwrap_or(""));
+        Some((number, names.zip(values).collect()))
     }
 }
 
@@ -477,10 +432,10 @@ impl<T> Node<T> {
 mod tests {
     use super::*;
 
-    fn matcher(routes: &[&'static str]) -> Matcher<&'static str> {
-        let mut all: Matcher<&'static str> = Matcher::new();
+    fn matcher(routes: &[&str]) -> Matcher {
+        let mut all = Matcher::new();
         for route in routes {
-            all.insert(route, *route).unwrap();
+            all.insert(route).unwrap();
         }
         all
     }
@@ -508,7 +463,7 @@ mod tests {
             let (found, values) = all.at(path).unwrap();
             let values: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
             assert_eq!(
-                (*found, values.join("&").as_str()),
+                (&*all.routes[found].0, values.join("&").as_str()),
                 (route, params),
                 "{path}"
             );
@@ -521,26 +476,26 @@ mod tests {
     #[test]
     fn refused_routes() {
         let mut all = matcher(&["/a/{x}/b", "/c/{*r}", "/{{d}}"]);
-        assert_eq!(*all.at("/{d}").unwrap().0, "/{{d}}");
+        assert_eq!(all.at("/{d}").unwrap().0, 2);
         let conflict = |with: &str| InsertError::Conflict {
             with: with.to_string(),
         };
         assert_eq!(
-            all.insert("/a/{y}/b", "").unwrap_err(),
+            all.insert("/a/{y}/b").unwrap_err(),
             conflict("/a/{x}/b")
         );
-        assert_eq!(all.insert("/c/{*s}", "").unwrap_err(), conflict("/c/{*r}"));
-        assert_eq!(all.insert("/c/{s}", "").unwrap_err(), conflict("/c/{*r}"));
+        assert_eq!(all.insert("/c/{*s}").unwrap_err(), conflict("/c/{*r}"));
+        assert_eq!(all.insert("/c/{s}").unwrap_err(), conflict("/c/{*r}"));
         assert_eq!(
-            all.insert("/e/{}", "").unwrap_err(),
+            all.insert("/e/{}").unwrap_err(),
             InsertError::InvalidParam
         );
         assert_eq!(
-            all.insert("/e/{a}b", "").unwrap_err(),
+            all.insert("/e/{a}b").unwrap_err(),
             InsertError::InvalidParamSegment
         );
         assert_eq!(
-            all.insert("/e/{*a}/b", "").unwrap_err(),
+            all.insert("/e/{*a}/b").unwrap_err(),
             InsertError::InvalidCatchAll
         );
     }

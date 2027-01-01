@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_http_rules.crate.given use
+    answer-starts_http2-given, table-first_from-given, table-goes_first-given, table-impl-Table-insert-given,
+    table-is_in_the_way-given, table-seek-given, table-segment_len-given, table-values_of-given
+from Rattle.rattle_http_rules.specs use
+    InOrder, IsFirst, clashes, has_path, key, past, pieces_at, precedes, preface, segment, starts_with, values, without_breaks
+from Rattle.rattle_http_rules.crate.proofs.Values use onto
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Option, length, ◌≡◌
+from native.List use drop, take
+from std.Bool use false, true
+from std.List use map, ◌++◌
+
+abbrev pub answer-starts_http2 {𝓁} : answer-starts_http2-given {𝓁, _}
+answer-starts_http2 = record {
+  loop-rest = λ it. without_breaks it.args.input.now ≡ without_breaks it.rest.now;
+  loop-wanted = λ it. starts_with preface (without_breaks it.args.input.now) ≡ starts_with it.wanted.now it.rest.now;
+}
+
+abbrev pub table-is_in_the_way {𝓁} : table-is_in_the_way-given {𝓁, _}
+table-is_in_the_way = record { loop-one = λ it. clashes it.args.one.now it.args.two.now ≡ clashes it.one.now it.two.now }
+
+abbrev pub table-goes_first {𝓁} : table-goes_first-given {𝓁, _}
+table-goes_first = record { loop-one = λ it. precedes it.args.one.now it.args.two.now ≡ precedes it.one.now it.two.now }
+
+abbrev pub table-first_from {𝓁} : table-first_from-given {𝓁, _}
+table-first_from = record {
+  loop-low = λ it.
+      (it.args.from ≤ it.low × it.low ≤ it.high × it.high < it.args.to)
+      × ((at : ℕ) → it.args.from ≤ at → at < it.low → key it.args.routes.now at it.args.depth < it.args.least)
+      × ((at : ℕ) → it.high ≤ at → at < it.args.to → it.args.least ≤ key it.args.routes.now at it.args.depth);
+}
+
+-- What is found in the range as it is now is the answer for the whole.
+abbrev pub table-seek {𝓁} : table-seek-given {𝓁, _}
+table-seek = record {
+  loop-from = λ it.
+      (it.from ≤ it.to × it.to ≤ length it.args.routes.now) × InOrder it.args.routes.now it.from it.to it.depth
+      × ((found : Option ℕ) → IsFirst it.args.routes.now it.from it.to it.depth it.path.now found
+          → IsFirst it.args.routes.now it.args.from it.args.to it.args.depth it.args.path.now found);
+}
+
+abbrev pub table-segment_len {𝓁} : table-segment_len-given {𝓁, _}
+table-segment_len = record {
+  loop-at = λ it.
+      (it.at ≤ length it.args.path.now)
+      × (take it.at it.args.path.now ++ segment (drop it.at it.args.path.now) ≡ segment it.args.path.now)
+      × (past (drop it.at it.args.path.now) ≡ past it.args.path.now);
+}
+
+abbrev pub table-values_of {𝓁} : table-values_of-given {𝓁, _}
+table-values_of = record {
+  loop-pieces = λ it.
+      (has_path it.pieces.now it.path.now ≡ true)
+      × (values it.args.pieces.now it.args.path.now ≡ onto (map (λ one. one.now) it.all) (values it.pieces.now it.path.now));
+}
+
+abbrev pub table-impl-Table-insert {𝓁} : table-impl-Table-insert-given {𝓁, _}
+table-impl-Table-insert = record {
+  loop-at = λ it.
+      (it.at ≤ length it.self.old)
+      × ((other : ℕ) → other < it.at → clashes (pieces_at it.self.old other) it.args.pieces ≡ false);
+  loop-at-2 = λ it.
+      (it.at ≤ length it.self.old)
+      × ((other : ℕ) → other < it.at → precedes (pieces_at it.self.old other) it.args.pieces ≡ true);
+}

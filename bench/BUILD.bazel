@@ -13,3 +13,15 @@ rattle_binary(
         "@rattle//library/std",
     ],
 )
+
+rattle_binary(
+    name = "bench_routes",
+    cc_deps = [],
+    o3 = True,
+    proved = False,
+    root = "src/routes.rs",
+    deps = [
+        "//rules:rattle_http_rules",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,406 @@
+-- What `seek` and `first_from` of `src/table.rt` need.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Seek ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_http_rules.crate.needs use
+    table-seek-add-allowed-goal, table-seek-loop-from-preserved-2-goal, table-seek-add-then-first-end-2-allowed-goal, table-seek-add-then-first-end-allowed-goal, table-seek-add-then-wild-rest-allowed-goal,
+    table-first_from-loop-low-preserved-goal, table-first_from-returns-then-key_at-least-2-clause-below-goal,
+    table-first_from-returns-then-key_at-least-clause-above-goal, table-seek-loop-from-preserved-goal, table-seek-returns-2-goal, table-seek-returns-goal,
+    table-seek-returns-then-is_empty-goal, table-seek-returns-then-is_some-2-goal, table-seek-returns-then-is_some-goal,
+    table-seek-seek-found-requires-goal, table-seek-seek-found-then-wild-rest-requires-goal
+from Rattle.rattle_http_rules.crate.proofs.Search use
+    Same, at_end, both, letter, mono, narrower, next, none_there, parameter, unfit, widen, wildcard
+from Rattle.rattle_http_rules.crate.proofs.Lists use has_more, item
+from Rattle.rattle_http_rules.specs use route, HasNone, InOrder, IsFirst, has_path, key, key_of, past, rest_at
+from Rattle.rattle_http_rules.types use table-Route as Route
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌, ◌≢◌
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?
+from std.Bool use Bool, false, true
+from std.List use []
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub table-first_from-returns-then-key_at-least-clause-above {𝓁} : table-first_from-returns-then-key_at-least-clause-above-goal {𝓁}
+table-first_from-returns-then-key_at-least-clause-above known at low high =
+    elim known.after-if-from-to-2.branch [
+      | inl way ↦ absurd (grind only (way.if-from-to.is, low, high))
+      | inr way ↦ grind only (way.if-key_at-least.is, way.key_at.ensures.value,
+          mono known.args.routes.now known.args.from known.args.to known.args.depth known.args.from at known.requires.2
+            (omega) low high)
+    ]
+
+pub table-first_from-returns-then-key_at-least-2-clause-below {𝓁} : table-first_from-returns-then-key_at-least-2-clause-below-goal {𝓁}
+table-first_from-returns-then-key_at-least-2-clause-below known at low high =
+    grind only (known.if-key_at-least-2.is, known.key_at-2.ensures.value,
+      mono known.args.routes.now known.args.from known.args.to known.args.depth at (known.args.to - 1) known.requires.2
+        low (grind only (high)) (grind only (high)))
+
+pub table-first_from-loop-low-preserved {𝓁} : table-first_from-loop-low-preserved-goal {𝓁}
+table-first_from-loop-low-preserved known =
+    let low = known.loop-low.low in
+    let high = known.loop-low.high in
+    let held = known.loop-low.invariant in
+    let inside : low ≤ known.middle.result × known.middle.result < high = (omega_low, omega_high) in
+    elim known.if-key_at-least-3.branch [
+      | inl way ↦
+          ((grind only (way.low-is, held.0, inside), grind only (way.low-is, way.high-is, inside), grind only (way.high-is, held.0)),
+            (λ at is less. grind only (way.if-key_at-least-3.is, known.key_at-3.ensures.value,
+              mono known.args.routes.now known.args.from known.args.to known.args.depth at known.middle.result
+                known.requires.2 is (grind only (way.low-is, less)) (grind only (inside, held.0)))),
+            λ at is less. held.2 at (grind only (way.high-is, is)) less)
+      | inr way ↦
+          ((grind only (way.low-is, held.0), grind only (way.low-is, way.high-is, inside), grind only (way.high-is, inside, held.0)),
+            (λ at is less. held.1 at is (grind only (way.low-is, less))),
+            λ at is less. grind only (way.if-key_at-least-3.is, known.key_at-3.ensures.value,
+              mono known.args.routes.now known.args.from known.args.to known.args.depth known.middle.result at
+                known.requires.2 (grind only (inside, held.0)) (grind only (way.high-is, is)) less))
+    ]
+  where
+    omega_low : known.loop-low.low ≤ known.middle.result
+    omega_low = grind (known.middle.is)
+    omega_high : known.middle.result < known.loop-low.high
+    omega_high = grind (known.middle.is, known.loop-low-test.is)
+
+-- ---- `seek`
+
+abbrev Keys : List Route → (a z depth : ℕ) → (holds : ℕ → Type 0) → Type 0
+Keys routes a z depth holds = (at : ℕ) → a ≤ at → at < z → holds (key routes at depth)
+
+-- Nothing fits whose next piece is another byte.
+gap : (routes : List Route) (a z depth : ℕ) (path : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte
+    → Keys routes a z depth (λ it. (it ≢ byte + 1) × (it ≢ 257) × (it ≢ 258)) → HasNone routes a z depth path
+gap routes a z depth path byte head keys at low high =
+    let other = keys at low high in
+    unfit (rest_at routes at depth) path byte head other.0 other.1 other.2
+
+letters : (routes : List Route) (a z depth : ℕ) (path after : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte
+    → byte < 256 → after ≡ drop 1 path → Keys routes a z depth (λ it. it ≡ byte + 1) → Same routes a z depth path after
+letters routes a z depth path after byte head small is keys at low high =
+    letter (rest_at routes at depth) path byte head small (keys at low high)
+      ∙ ap (λ x. has_path x (drop 1 path)) (sym (next routes at depth))
+      ∙ ap (has_path (rest_at routes at (depth + 1))) (sym is)
+
+parameters : (routes : List Route) (a z depth : ℕ) (path after : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte
+    → after ≡ past path → Keys routes a z depth (λ it. it ≡ 257) → Same routes a z depth path after
+parameters routes a z depth path after byte head is keys at low high =
+    parameter (rest_at routes at depth) path byte head (keys at low high)
+      ∙ ap (λ x. has_path x (past path)) (sym (next routes at depth))
+      ∙ ap (has_path (rest_at routes at (depth + 1))) (sym is)
+
+abbrev found_one : Option ℕ → Bool
+found_one found = elim found [ Some _ ↦ true | None ↦ false ]
+
+widen_any : (routes : List Route) («from» to a z depth : ℕ) (path after : List ℕ) (found : Option ℕ) → found_one found ≡ true
+    → «from» ≤ a → z ≤ to → HasNone routes «from» a depth path → Same routes a z depth path after
+    → IsFirst routes a z (depth + 1) after found → IsFirst routes «from» to depth path found
+widen_any routes «from» to a z depth path after None is = absurd (grind only (is))
+widen_any routes «from» to a z depth path after (Some at) _ = widen routes «from» to a z depth path after at
+
+none_of : (routes : List Route) (a z depth : ℕ) (after : List ℕ) (found : Option ℕ) → found_one found ≡ false
+    → IsFirst routes a z depth after found → HasNone routes a z depth after
+none_of routes a z depth after None _ none = none
+none_of routes a z depth after (Some at) is _ = absurd (grind only (is))
+
+nothing : (routes : List Route) (a z depth : ℕ) (path : List ℕ) → z ≤ a → HasNone routes a z depth path
+nothing routes a z depth path is at low high = absurd (grind only (is, low, high))
+
+pub table-seek-returns {𝓁} : table-seek-returns-goal {𝓁}
+table-seek-returns known =
+    let routes = known.args.routes.now in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let byte = known.element-path.value in
+    let head = known.element-path.is in
+    let first = known.first_from-first in
+    let end = known.first_from-end in
+    let wild = known.first_from-wild in
+    let rest = known.first_from-rest in
+    let small : byte < 256 = grind only (known.ranges-path.value) in
+    let one : HasNone routes known.loop-from.from first.result depth path =
+        gap routes known.loop-from.from first.result depth path byte head
+          λ at low high. let less = first.ensures.below at low high in
+            (grind only (less, known.letter.is), grind only (less, known.letter.is, small), grind only (less, known.letter.is, small)) in
+    let two : HasNone routes first.result end.result depth path = elim known.if-first-end-2.branch [
+      | inl way ↦ none_there routes first.result end.result depth path way.checked_subslice-then-first-end-2.result.now
+          (letters routes first.result end.result depth path way.checked_subslice-then-first-end-2.result.now byte head small
+            way.checked_subslice-then-first-end-2.ensures.picks
+            λ at low high. grind only (first.ensures.above at low (grind only (high, end.ensures.inside)),
+              end.ensures.below at low high, known.letter.is))
+          (none_of routes first.result end.result (depth + 1) way.checked_subslice-then-first-end-2.result.now way.seek-found.result
+            (sym way.is_some.ensures.value ∙ way.if-is_some.is) way.seek-found.ensures.value)
+      | inr way ↦ nothing routes first.result end.result depth path way.if-first-end-2.is
+    ] in
+    let three : HasNone routes end.result wild.result depth path =
+        gap routes end.result wild.result depth path byte head
+          λ at low high.
+            let least = end.ensures.above at low (grind only (high, wild.ensures.inside)) in
+            let most = wild.ensures.below at low high in
+            (grind only (least, known.letter.is), grind only (most), grind only (most)) in
+    let four : HasNone routes wild.result rest.result depth path = elim known.if-wild-rest.branch [
+      | inl way ↦ none_there routes wild.result rest.result depth path way.after_segment.result.now
+          (parameters routes wild.result rest.result depth path way.after_segment.result.now byte head way.after_segment.ensures.value
+            λ at low high. grind only (wild.ensures.above at low (grind only (high, rest.ensures.inside)),
+              rest.ensures.below at low high))
+          (none_of routes wild.result rest.result (depth + 1) way.after_segment.result.now way.seek-found-then-wild-rest.result
+            (sym way.is_some-then-wild-rest.ensures.value ∙ way.if-is_some-then-wild-rest.is)
+            way.seek-found-then-wild-rest.ensures.value)
+      | inr way ↦ nothing routes wild.result rest.result depth path way.if-wild-rest.is
+    ] in
+    let before : HasNone routes known.loop-from.from rest.result depth path =
+        both routes known.loop-from.from first.result rest.result depth path one
+          (both routes first.result end.result rest.result depth path two
+            (both routes end.result wild.result rest.result depth path three four)) in
+    known.loop-from.invariant.2 known.after-if-rest-to.value
+      (elim known.after-if-rest-to.branch [
+        | inl way ↦ subst (IsFirst routes known.loop-from.from known.loop-from.to depth path) (sym way.value-is)
+            (grind only (first.ensures.inside, end.ensures.inside, wild.ensures.inside, rest.ensures.inside), way.if-rest-to.is,
+              wildcard (rest_at routes rest.result depth) path byte head
+                (sym way.key_at-then-rest-to.ensures.value ∙ way.if-key_at-add.is), before)
+        | inr way ↦ subst (IsFirst routes known.loop-from.from known.loop-from.to depth path) (sym way.value-is)
+            (both routes known.loop-from.from rest.result known.loop-from.to depth path before
+              (elim way.not-then-rest-to.branch [
+                | inl over ↦ nothing routes rest.result known.loop-from.to depth path over.if-rest-to.is
+                | inr over ↦ gap routes rest.result known.loop-from.to depth path byte head
+                    λ at low high.
+                      let least = mono routes known.loop-from.from known.loop-from.to depth rest.result at known.loop-from.invariant.1
+                          (grind only (first.ensures.inside, end.ensures.inside, wild.ensures.inside, rest.ensures.inside)) low high in
+                      let own = rest.ensures.above rest.result (omega) over.if-rest-to.is in
+                      let more : 258 < key routes at depth =
+                          grind only (least, own, over.key_at-then-rest-to.ensures.value, over.if-key_at-add.is) in
+                      (grind only (more, small), grind only (more), grind only (more))
+              ]))
+      ])
+
+-- All routes of the range go on with the path's next letter.
+pub table-seek-loop-from-preserved {𝓁} : table-seek-loop-from-preserved-goal {𝓁}
+table-seek-loop-from-preserved known =
+    let routes = known.args.routes.now in
+    let start = known.loop-from.from in
+    let end = known.loop-from.to in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let after = known.checked_subslice.result.now in
+    let byte = known.element-path.value in
+    let order = known.loop-from.invariant.1 in
+    let small : byte < 256 = grind only (known.ranges-path.value) in
+    let some = known.loop-from-test.is in
+    let first : key routes start depth ≡ byte + 1 = sym known.key_at-2.ensures.value ∙ known.if-key_at-letter.is ∙ known.letter.is in
+    let last : key routes (end - 1) depth ≡ byte + 1 =
+        sym known.key_at-then-key_at-letter.ensures.value ∙ known.if-key_at-letter-then-key_at-letter.is ∙ known.letter.is in
+    let keys : Keys routes start end depth (λ it. it ≡ byte + 1) =
+        λ at low high.
+          let least = mono routes start end depth start at order (omega) low high in
+          let most = mono routes start end depth at (end - 1) order low (grind only (high)) (grind only (some)) in
+          grind only (least, most, first, last) in
+    let same = letters routes start end depth path after byte known.element-path.is small known.checked_subslice.ensures.picks keys in
+    let whole : (found : Option ℕ) → IsFirst routes start end (depth + 1) after found → IsFirst routes start end depth path found =
+        λ found. elim found as (λ k. IsFirst routes start end (depth + 1) after k → IsFirst routes start end depth path k) [
+          | Some at ↦ widen routes start end start end depth path after at (omega) (omega) (nothing routes start start depth path (omega)) same
+          | None ↦ none_there routes start end depth path after same
+        ] in
+    (known.loop-from.invariant.0, narrower routes start end depth start end byte order (omega) (omega) keys,
+      λ found is. known.loop-from.invariant.2 found (whole found is))
+
+pub table-seek-loop-from-preserved-2 {𝓁} : table-seek-loop-from-preserved-2-goal {𝓁}
+table-seek-loop-from-preserved-2 known =
+    let routes = known.args.routes.now in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let after = known.checked_subslice-then-first-end.result.now in
+    let byte = known.element-path.value in
+    let head = known.element-path.is in
+    let first = known.first_from-first in
+    let end = known.first_from-end in
+    let small : byte < 256 = grind only (known.ranges-path.value) in
+    let keys : Keys routes first.result end.result depth (λ it. it ≡ byte + 1) =
+        λ at low high. grind only (first.ensures.above at low (grind only (high, end.ensures.inside)),
+          end.ensures.below at low high, known.letter.is) in
+    let same = letters routes first.result end.result depth path after byte head small known.checked_subslice-then-first-end.ensures.picks keys in
+    let one : HasNone routes known.loop-from.from first.result depth path =
+        gap routes known.loop-from.from first.result depth path byte head
+          λ at low high. let less = first.ensures.below at low high in
+            (grind only (less, known.letter.is), grind only (less, known.letter.is, small), grind only (less, known.letter.is, small)) in
+    let three : HasNone routes end.result known.loop-from.to depth path =
+        gap routes end.result known.loop-from.to depth path byte head
+          λ at low high.
+            let least = end.ensures.above at low high in
+            let most = known.first_from-wild.ensures.below at low (grind only (high, known.if-wild-to.is)) in
+            (grind only (least, known.letter.is), grind only (most), grind only (most)) in
+    let whole : (found : Option ℕ) → IsFirst routes first.result end.result (depth + 1) after found
+          → IsFirst routes known.loop-from.from known.loop-from.to depth path found =
+        λ found. elim found as (λ k. IsFirst routes first.result end.result (depth + 1) after k
+              → IsFirst routes known.loop-from.from known.loop-from.to depth path k) [
+          | Some at ↦ widen routes known.loop-from.from known.loop-from.to first.result end.result depth path after at
+              first.ensures.inside.0 end.ensures.inside.1 one same
+          | None ↦ λ none. both routes known.loop-from.from first.result known.loop-from.to depth path one
+              (both routes first.result end.result known.loop-from.to depth path
+                (none_there routes first.result end.result depth path after same none) three)
+        ] in
+    ((end.ensures.inside.0, grind only (end.ensures.inside, known.loop-from.invariant.0)),
+      narrower routes known.loop-from.from known.loop-from.to depth first.result end.result byte known.loop-from.invariant.1
+        first.ensures.inside.0 end.ensures.inside.1 keys,
+      λ found is. known.loop-from.invariant.2 found (whole found is))
+
+pub table-seek-seek-found-requires {𝓁} : table-seek-seek-found-requires-goal {𝓁}
+table-seek-seek-found-requires known =
+    let first = known.first_from-first in
+    let end = known.first_from-end in
+    (end.ensures.inside.0, grind only (end.ensures.inside, known.loop-from.invariant.0),
+      narrower known.args.routes.now known.loop-from.from known.loop-from.to known.loop-from.depth first.result end.result
+        known.element-path.value known.loop-from.invariant.1 first.ensures.inside.0 end.ensures.inside.1
+        λ at low high. grind only (first.ensures.above at low (grind only (high, end.ensures.inside)),
+          end.ensures.below at low high, known.letter.is))
+
+pub table-seek-returns-then-is_some {𝓁} : table-seek-returns-then-is_some-goal {𝓁}
+table-seek-returns-then-is_some known =
+    let routes = known.args.routes.now in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let after = known.checked_subslice-then-first-end-2.result.now in
+    let byte = known.element-path.value in
+    let head = known.element-path.is in
+    let first = known.first_from-first in
+    let end = known.first_from-end in
+    let small : byte < 256 = grind only (known.ranges-path.value) in
+    known.loop-from.invariant.2 known.seek-found.result
+      (widen_any routes known.loop-from.from known.loop-from.to first.result end.result depth path after known.seek-found.result
+        (sym known.is_some.ensures.value ∙ known.if-is_some.is) first.ensures.inside.0 end.ensures.inside.1
+        (gap routes known.loop-from.from first.result depth path byte head
+          λ at low high. let less = first.ensures.below at low high in
+            (grind only (less, known.letter.is), grind only (less, known.letter.is, small), grind only (less, known.letter.is, small)))
+        (letters routes first.result end.result depth path after byte head small known.checked_subslice-then-first-end-2.ensures.picks
+          λ at low high. grind only (first.ensures.above at low (grind only (high, end.ensures.inside)),
+            end.ensures.below at low high, known.letter.is))
+        known.seek-found.ensures.value)
+
+pub table-seek-seek-found-then-wild-rest-requires {𝓁} : table-seek-seek-found-then-wild-rest-requires-goal {𝓁}
+table-seek-seek-found-then-wild-rest-requires known =
+    let wild = known.first_from-wild in
+    let rest = known.first_from-rest in
+    (rest.ensures.inside.0, grind only (rest.ensures.inside, known.loop-from.invariant.0),
+      narrower known.args.routes.now known.loop-from.from known.loop-from.to known.loop-from.depth wild.result rest.result
+        256 known.loop-from.invariant.1
+        (grind only (known.first_from-first.ensures.inside, known.first_from-end.ensures.inside, wild.ensures.inside))
+        rest.ensures.inside.1
+        λ at low high. grind only (wild.ensures.above at low (grind only (high, rest.ensures.inside)), rest.ensures.below at low high))
+
+pub table-seek-returns-then-is_some-2 {𝓁} : table-seek-returns-then-is_some-2-goal {𝓁}
+table-seek-returns-then-is_some-2 known =
+    let routes = known.args.routes.now in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let after = known.after_segment.result.now in
+    let byte = known.element-path.value in
+    let head = known.element-path.is in
+    let first = known.first_from-first in
+    let end = known.first_from-end in
+    let wild = known.first_from-wild in
+    let rest = known.first_from-rest in
+    let small : byte < 256 = grind only (known.ranges-path.value) in
+    let one : HasNone routes known.loop-from.from first.result depth path =
+        gap routes known.loop-from.from first.result depth path byte head
+          λ at low high. let less = first.ensures.below at low high in
+            (grind only (less, known.letter.is), grind only (less, known.letter.is, small), grind only (less, known.letter.is, small)) in
+    let two : HasNone routes first.result end.result depth path = elim known.if-first-end-2.branch [
+      | inl way ↦ none_there routes first.result end.result depth path way.checked_subslice-then-first-end-2.result.now
+          (letters routes first.result end.result depth path way.checked_subslice-then-first-end-2.result.now byte head small
+            way.checked_subslice-then-first-end-2.ensures.picks
+            λ at low high. grind only (first.ensures.above at low (grind only (high, end.ensures.inside)),
+              end.ensures.below at low high, known.letter.is))
+          (none_of routes first.result end.result (depth + 1) way.checked_subslice-then-first-end-2.result.now way.seek-found.result
+            (sym way.is_some.ensures.value ∙ way.if-is_some.is) way.seek-found.ensures.value)
+      | inr way ↦ nothing routes first.result end.result depth path way.if-first-end-2.is
+    ] in
+    let three : HasNone routes end.result wild.result depth path =
+        gap routes end.result wild.result depth path byte head
+          λ at low high.
+            let least = end.ensures.above at low (grind only (high, wild.ensures.inside)) in
+            let most = wild.ensures.below at low high in
+            (grind only (least, known.letter.is), grind only (most), grind only (most)) in
+    known.loop-from.invariant.2 known.seek-found-then-wild-rest.result
+      (widen_any routes known.loop-from.from known.loop-from.to wild.result rest.result depth path after
+        known.seek-found-then-wild-rest.result
+        (sym known.is_some-then-wild-rest.ensures.value ∙ known.if-is_some-then-wild-rest.is)
+        (grind only (first.ensures.inside, end.ensures.inside, wild.ensures.inside)) rest.ensures.inside.1
+        (both routes known.loop-from.from first.result wild.result depth path one
+          (both routes first.result end.result wild.result depth path two three))
+        (parameters routes wild.result rest.result depth path after byte head known.after_segment.ensures.value
+          λ at low high. grind only (wild.ensures.above at low (grind only (high, rest.ensures.inside)), rest.ensures.below at low high))
+        known.seek-found-then-wild-rest.ensures.value)
+
+pub table-seek-returns-2 {𝓁} : table-seek-returns-2-goal {𝓁}
+table-seek-returns-2 known =
+    known.loop-from.invariant.2 None
+      (nothing known.args.routes.now known.loop-from.from known.loop-from.to known.loop-from.depth known.loop-from.path.now
+        known.loop-from-test.is)
+
+pub table-seek-returns-then-is_empty {𝓁} : table-seek-returns-then-is_empty-goal {𝓁}
+table-seek-returns-then-is_empty known =
+    let routes = known.args.routes.now in
+    let depth = known.loop-from.depth in
+    let path = known.loop-from.path.now in
+    let start = known.loop-from.from in
+    let empty : length path ≡ 0 = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+    known.loop-from.invariant.2 known.if-key_at-eq0.value
+      (elim known.if-key_at-eq0.branch [
+        | inl way ↦ subst (IsFirst routes start known.loop-from.to depth path) (sym way.value-is)
+            (omega, known.loop-from-test.is,
+              at_end (rest_at routes start depth) path empty
+                ∙ grind only (way.if-key_at-eq0.is, known.key_at.ensures.value),
+              nothing routes start start depth path (omega))
+        | inr way ↦ subst (IsFirst routes start known.loop-from.to depth path) (sym way.value-is)
+            λ at low high.
+              let least = mono routes start known.loop-from.to depth start at known.loop-from.invariant.1 (omega) low high in
+              let some : 0 < key routes at depth = grind only (least, way.if-key_at-eq0.is, known.key_at.ensures.value) in
+              at_end (rest_at routes at depth) path empty ∙ grind only (some)
+      ])
+
+-- ---- No depth is too large for a `usize`: a route in the range has another piece there, and its list fits into memory.
+
+pub table-seek-add-then-first-end-allowed {𝓁} : table-seek-add-then-first-end-allowed-goal {𝓁}
+table-seek-add-then-first-end-allowed known = λ over.
+    let routes = known.args.routes.now in
+    let at = known.first_from-first.result in
+    let less : at < known.loop-from.to = grind only (known.if-first-end.is, known.first_from-end.ensures.inside) in
+    let inside : at < length routes = grind only (less, known.loop-from.invariant.0) in
+    let own = route routes at in
+    let some = known.ranges.routes-items-pieces-facts at own (item routes at (record { pieces = []; id = 0 }) inside) in
+    let more = has_more own.pieces known.loop-from.depth (grind only (known.first_from-first.ensures.above at (omega) less, known.letter.is)) in
+    absurd (grind only (over, more, some.0))
+
+pub table-seek-add-then-wild-rest-allowed {𝓁} : table-seek-add-then-wild-rest-allowed-goal {𝓁}
+table-seek-add-then-wild-rest-allowed known = λ over.
+    let routes = known.args.routes.now in
+    let at = known.first_from-wild.result in
+    let less : at < known.loop-from.to = grind only (known.if-wild-rest.is, known.first_from-rest.ensures.inside) in
+    let inside : at < length routes = grind only (less, known.loop-from.invariant.0) in
+    let own = route routes at in
+    let some = known.ranges.routes-items-pieces-facts at own (item routes at (record { pieces = []; id = 0 }) inside) in
+    let more = has_more own.pieces known.loop-from.depth (grind only (known.first_from-wild.ensures.above at (omega) less, known.letter.is)) in
+    absurd (grind only (over, more, some.0))
+
+pub table-seek-add-then-first-end-2-allowed {𝓁} : table-seek-add-then-first-end-2-allowed-goal {𝓁}
+table-seek-add-then-first-end-2-allowed known = λ over.
+    let routes = known.args.routes.now in
+    let at = known.first_from-first.result in
+    let less : at < known.loop-from.to = grind only (known.if-first-end-2.is, known.first_from-end.ensures.inside) in
+    let inside : at < length routes = grind only (less, known.loop-from.invariant.0) in
+    let own = route routes at in
+    let some = known.ranges.routes-items-pieces-facts at own (item routes at (record { pieces = []; id = 0 }) inside) in
+    let more = has_more own.pieces known.loop-from.depth (grind only (known.first_from-first.ensures.above at (omega) less, known.letter.is)) in
+    absurd (grind only (over, more, some.0))
+
+pub table-seek-add-allowed {𝓁} : table-seek-add-allowed-goal {𝓁}
+table-seek-add-allowed known = λ over.
+    let routes = known.args.routes.now in
+    let at = known.loop-from.from in
+    let less : at < known.loop-from.to = known.loop-from-test.is in
+    let inside : at < length routes = grind only (less, known.loop-from.invariant.0) in
+    let own = route routes at in
+    let some = known.ranges.routes-items-pieces-facts at own (item routes at (record { pieces = []; id = 0 }) inside) in
+    let more = has_more own.pieces known.loop-from.depth
+        (grind only (known.key_at-2.ensures.value, known.if-key_at-letter.is, known.letter.is)) in
+    absurd (grind only (over, more, some.0))

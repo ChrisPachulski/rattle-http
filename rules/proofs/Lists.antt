@@ -1,0 +1,223 @@
+-- Facts about lists, routes and their order.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌, ◌≢◌
+from Rattle.rattle_http_rules.specs use
+    HasNone, IsFirst, IsSorted, clashes, has_path, key_of, past, pieces_at, precedes, rest_at, route, segment, starts_with, values, with_value
+from Rattle.rattle_http_rules.types use table-Route as Route
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, take
+from std.Bool use Bool, cond, false, true
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- Elements
+
+pub found : {A : Type 0} (list : List A) (at : ℕ) (value other : A) → get_elem? list at ≡ Some value → get_or list at other ≡ value
+found [] at value other is = absurd (grind (is))
+found (x ∷ list) zero value other is = grind (is)
+found (x ∷ list) (suc at) value other is = found list at value other (grind (is))
+
+pub key_there : (list : List ℕ) (at value : ℕ) → get_elem? list at ≡ Some value → key_of (drop at list) ≡ value + 1
+key_there [] at value is = absurd (grind (is))
+key_there (x ∷ list) zero value is = grind (is)
+key_there (x ∷ list) (suc at) value is = key_there list at value (grind (is))
+
+pub key_past : (list : List ℕ) (at : ℕ) → length list ≤ at → key_of (drop at list) ≡ 0
+key_past [] zero is = refl
+key_past [] (suc at) is = refl
+key_past (x ∷ list) zero is = absurd (grind (is))
+key_past (x ∷ list) (suc at) is = key_past list at (grind (is))
+
+pub item : {A : Type 0} (list : List A) (at : ℕ) (other : A) → at < length list → get_elem? list at ≡ Some (get_or list at other)
+item [] at other is = absurd (grind (is))
+item (x ∷ list) zero other is = refl
+item (x ∷ list) (suc at) other is = item list at other (grind (is))
+
+-- A route that has another piece is longer.
+pub has_more : (list : List ℕ) (at : ℕ) → 1 ≤ key_of (drop at list) → at < length list
+has_more list at is = cases (ltb at (length list)) refl
+  where
+    cases : (p : Bool) → ltb at (length list) ≡ p → at < length list
+    cases true p = grind (p)
+    cases false p = absurd (grind only (is, key_past list at (grind (p))))
+
+-- ---- The preface
+
+pub too_short : (wanted rest : List ℕ) → eqb (length wanted) 0 ≡ false → length rest ≡ 0 → starts_with wanted rest ≡ false
+too_short [] rest some is = absurd (grind (some))
+too_short (a ∷ wanted) [] some is = refl
+too_short (a ∷ wanted) (b ∷ rest) some is = absurd (grind (is))
+
+pub unlike : (wanted rest : List ℕ) (a b : ℕ) → get_elem? rest 0 ≡ Some a → get_elem? wanted 0 ≡ Some b → a ≢ b
+    → starts_with wanted rest ≡ false
+unlike [] rest a b one two not = absurd (grind (two))
+unlike (x ∷ wanted) [] a b one two not = refl
+unlike (x ∷ wanted) (y ∷ rest) a b one two not = grind (one, two, not)
+
+-- ---- Segments
+
+pub longer : (path : List ℕ) (at byte : ℕ) → get_elem? path at ≡ Some byte → byte ≢ 47
+    → take (suc at) path ++ segment (drop (suc at) path) ≡ take at path ++ segment (drop at path)
+longer [] at byte is not = absurd (grind (is))
+longer (x ∷ path) zero byte is not = grind (is, not)
+longer (x ∷ path) (suc at) byte is not = ap (x ∷◌) (longer path at byte (grind (is)) not)
+
+pub past_it : (path : List ℕ) (at byte : ℕ) → get_elem? path at ≡ Some byte → byte ≢ 47
+    → past (drop (suc at) path) ≡ past (drop at path)
+past_it [] at byte is not = absurd (grind (is))
+past_it (x ∷ path) zero byte is not = grind (is, not)
+past_it (x ∷ path) (suc at) byte is not = past_it path at byte (grind (is)) not
+
+abbrev pub Stops : List ℕ → ℕ → Type 0
+Stops path at = (segment (drop at path) ≡ []) × (past (drop at path) ≡ drop at path)
+
+pub stops_at_end : (path : List ℕ) (at : ℕ) → length path ≤ at → Stops path at
+stops_at_end [] zero is = (refl, refl)
+stops_at_end [] (suc at) is = (refl, refl)
+stops_at_end (x ∷ path) zero is = absurd (grind (is))
+stops_at_end (x ∷ path) (suc at) is = stops_at_end path at (grind (is))
+
+pub stops_at_slash : (path : List ℕ) (at : ℕ) → get_elem? path at ≡ Some 47 → Stops path at
+stops_at_slash [] at is = absurd (grind (is))
+stops_at_slash (x ∷ path) zero is = (grind (is), grind (is))
+stops_at_slash (x ∷ path) (suc at) is = stops_at_slash path at (grind (is))
+
+-- ---- Order
+
+pub total : (a b : List ℕ) → clashes a b ≡ false → precedes a b ≡ false → precedes b a ≡ true
+total [] [] clash before = absurd (grind only (clash))
+total [] (y ∷ b) clash before = absurd (grind only (before))
+total (x ∷ a) [] clash before = refl
+total (x ∷ a) (y ∷ b) clash before = by_cases (total a b) (eqb x y) refl
+  where
+    by_cases : (clashes a b ≡ false → precedes a b ≡ false → precedes b a ≡ true) → (same : Bool) → eqb x y ≡ same
+        → precedes (y ∷ b) (x ∷ a) ≡ true
+    by_cases rest true same = grind (same, rest (grind (same, clash)) (grind (same, before)))
+    by_cases rest false same = grind (same, before)
+
+pub trans : (a b c : List ℕ) → precedes a b ≡ true → precedes b c ≡ true → precedes a c ≡ true
+trans [] b [] one two = absurd (none b two)
+  where
+    none : (b : List ℕ) → precedes b [] ≡ true → ⊥
+    none [] is = grind only (is)
+    none (_ ∷ _) is = grind only (is)
+trans [] b (z ∷ c) one two = refl
+trans (x ∷ a) [] c one two = absurd (grind only (one))
+trans (x ∷ a) (y ∷ b) [] one two = absurd (grind only (two))
+trans (x ∷ a) (y ∷ b) (z ∷ c) one two = by_cases (trans a b c) (eqb x y) refl (eqb y z) refl
+  where
+    by_cases : (precedes a b ≡ true → precedes b c ≡ true → precedes a c ≡ true) → (p : Bool) → eqb x y ≡ p → (q : Bool) → eqb y z ≡ q → precedes (x ∷ a) (z ∷ c) ≡ true
+    by_cases rest true p true q = grind (p, q, rest (grind (p, one)) (grind (q, two)))
+    by_cases rest true p false q = grind (p, q, two)
+    by_cases rest false p true q = grind (p, q, one)
+    by_cases rest false p false q = grind (p, q, one, two)
+
+-- ---- Insertion
+
+abbrev pub with : {A : Type 0} → List A → ℕ → A → List A
+with old at added = take at old ++ (added ∷ drop at old)
+
+pub in_front : {A : Type 0} (old : List A) (at : ℕ) (added other : A) (i : ℕ) → i < at → at ≤ length old
+    → get_or (with old at added) i other ≡ get_or old i other
+in_front old zero added other i is inside = absurd (grind only (is))
+in_front [] (suc at) added other i is inside = absurd (grind (inside))
+in_front (x ∷ old) (suc at) added other zero is inside = refl
+in_front (x ∷ old) (suc at) added other (suc i) is inside = in_front old at added other i (grind only (is)) (grind (inside))
+
+pub there : {A : Type 0} (old : List A) (at : ℕ) (added other : A) → at ≤ length old → get_or (with old at added) at other ≡ added
+there old zero added other inside = refl
+there [] (suc at) added other inside = absurd (grind (inside))
+there (x ∷ old) (suc at) added other inside = there old at added other (grind (inside))
+
+pub behind : {A : Type 0} (old : List A) (at : ℕ) (added other : A) (i : ℕ) → at ≤ i → at ≤ length old
+    → get_or (with old at added) (suc i) other ≡ get_or old i other
+behind old zero added other i is inside = refl
+behind [] (suc at) added other i is inside = absurd (grind (inside))
+behind (x ∷ old) (suc at) added other zero is inside = absurd (grind only (is))
+behind (x ∷ old) (suc at) added other (suc i) is inside = behind old at added other i (grind only (is)) (grind (inside))
+
+pub one_more : {A : Type 0} (old : List A) (at : ℕ) (added : A) → at ≤ length old → length (with old at added) ≡ suc (length old)
+one_more old zero added inside = refl
+one_more [] (suc at) added inside = absurd (grind (inside))
+one_more (x ∷ old) (suc at) added inside = ap suc (one_more old at added (grind (inside)))
+
+pub still_sorted : (old : List Route) (at : ℕ) (added : Route) → at ≤ length old → IsSorted old
+    → ((other : ℕ) → other < length old → clashes (pieces_at old other) added.pieces ≡ false)
+    → ((other : ℕ) → other < at → precedes (pieces_at old other) added.pieces ≡ true)
+    → (at < length old → precedes (pieces_at old at) added.pieces ≡ false)
+    → IsSorted (with old at added)
+still_sorted old at added inside sorted apart before stop one two less high = by_cases (place one) (place two)
+  where
+    none : Route
+    none = record { pieces = []; id = 0 }
+
+    new : List Route
+    new = with old at added
+
+    Place : ℕ → Type 0
+    Place i = (i < at) ⊎ ((i ≡ at) ⊎ ((j : ℕ) × (i ≡ suc j) × at ≤ j))
+
+    place : (i : ℕ) → Place i
+    place zero = elim at as (λ k. (zero < k) ⊎ ((zero ≡ k) ⊎ ((j : ℕ) × (zero ≡ suc j) × k ≤ j))) [ zero ↦ inr (inl refl) | suc k ↦ inl (omega) ]
+    place (suc i) = cases (ltb (suc i) at) refl (eqb (suc i) at) refl
+      where
+        cases : (p : Bool) → ltb (suc i) at ≡ p → (q : Bool) → eqb (suc i) at ≡ q → Place (suc i)
+        cases true p q _ = inl (grind (p))
+        cases false p true q = inr (inl (grind (q)))
+        cases false p false q = inr (inr (i, refl, grind (p, q)))
+
+    size : length new ≡ suc (length old)
+    size = one_more old at added inside
+
+    early : (i : ℕ) → i < at → pieces_at new i ≡ pieces_at old i
+    early i is = ap (λ it. it.pieces) (in_front old at added none i is inside)
+
+    middle : (i : ℕ) → i ≡ at → pieces_at new i ≡ added.pieces
+    middle i is = subst (λ k. pieces_at new k ≡ added.pieces) (sym is) (ap (λ it. it.pieces) (there old at added none inside))
+
+    late : (i j : ℕ) → i ≡ suc j → at ≤ j → pieces_at new i ≡ pieces_at old j
+    late i j is from = subst (λ k. pieces_at new k ≡ pieces_at old j) (sym is) (ap (λ it. it.pieces) (behind old at added none j from inside))
+
+    Ordered : List ℕ → List ℕ → Type 0
+    Ordered x y = precedes x y ≡ true
+
+    both : {a b : List ℕ} → pieces_at new one ≡ a → pieces_at new two ≡ b → Ordered a b → Ordered (pieces_at new one) (pieces_at new two)
+    both p q it = subst (λ x. Ordered x (pieces_at new two)) (sym p) (subst (Ordered _) (sym q) it)
+
+    -- The added one goes before all that were behind its place.
+    follows : (j : ℕ) → at ≤ j → j < length old → Ordered added.pieces (pieces_at old j)
+    follows j from over = cases (eqb at j) refl
+      where
+        next : Ordered added.pieces (pieces_at old at)
+        next = total (pieces_at old at) added.pieces (apart at (grind only (from, over))) (stop (grind only (from, over)))
+
+        cases : (p : Bool) → eqb at j ≡ p → Ordered added.pieces (pieces_at old j)
+        cases true p = subst (λ k. Ordered added.pieces (pieces_at old k)) (grind (p)) next
+        cases false p = trans added.pieces (pieces_at old at) (pieces_at old j) next (sorted at j (grind (p, from)) over)
+
+    by_cases : Place one → Place two → Ordered (pieces_at new one) (pieces_at new two)
+    by_cases (inl p) (inl q) = both (early one p) (early two q) (sorted one two less (grind only (q, inside)))
+    by_cases (inl p) (inr (inl q)) = both (early one p) (middle two q) (before one p)
+    by_cases (inl p) (inr (inr (j, is, q))) = both (early one p) (late two j is q) (sorted one j (grind only (p, q)) (grind only (high, size, is)))
+    by_cases (inr (inl p)) (inl q) = absurd (grind only (p, q, less))
+    by_cases (inr (inl p)) (inr (inl q)) = absurd (grind only (p, q, less))
+    by_cases (inr (inl p)) (inr (inr (j, is, q))) = both (middle one p) (late two j is q) (follows j q (grind only (high, size, is)))
+    by_cases (inr (inr (i, is, p))) (inl q) = absurd (grind only (is, p, q, less))
+    by_cases (inr (inr (i, is, p))) (inr (inl q)) = absurd (grind only (is, p, q, less))
+    by_cases (inr (inr (i, is, p))) (inr (inr (j, js, q))) =
+        both (late one i is p) (late two j js q) (sorted i j (grind only (less, is, js)) (grind only (high, size, js)))
+
+-- ---- The best route
+
+pub best : (routes : List Route) (path : List ℕ) (at : ℕ) → IsSorted routes → IsFirst routes 0 (length routes) 0 path (Some at)
+    → (other : ℕ) → other < length routes → other ≢ at → has_path (pieces_at routes other) path ≡ true
+    → precedes (pieces_at routes at) (pieces_at routes other) ≡ true
+best routes path at sorted first other inside not has = cases (ltb other at) refl
+  where
+    cases : (p : Bool) → ltb other at ≡ p → precedes (pieces_at routes at) (pieces_at routes other) ≡ true
+    cases true p = absurd (true_is_not_false (sym has ∙ first.3 other (omega) (grind (p))))
+      where
+        true_is_not_false : true ≡ false → ⊥
+        true_is_not_false is = grind only (is)
+    cases false p = sorted at other (grind (p, not)) inside

@@ -29,6 +29,9 @@ pub mod handler;
 pub mod middleware;
 mod mime;
 pub mod response;
+#[cfg(not(all(target_os = "linux", target_env = "")))]
+#[path = "../rules/src/lib.rs"]
+mod rules;
 pub mod routing;
 pub mod serve;
 mod text;
@@ -40,6 +43,9 @@ pub use extract::{Extension, Form, Json};
 pub use routing::Router;
 #[doc(inline)]
 pub use serve::serve;
+
+#[cfg(all(target_os = "linux", target_env = ""))]
+use rattle_http_rules as rules;
 
 use std::future::Future;
 use std::pin::Pin;

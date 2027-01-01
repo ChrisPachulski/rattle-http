@@ -1,0 +1,321 @@
+-- The goals of `src/` but for the search, which is in `Seek.antt`.
+from RattleGenerated.Prelude use ThisTarget
+
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_http_rules.crate.needs use
+    answer-starts_http2-returns-then-rest-wanted-goal, table-Table-impl-Clone-clone-invariant_of-result-goal, method-choose-returns-goal, method-choose-returns-then-has-2-goal,
+    method-choose-returns-then-has-goal, table-impl-Table-find-returns-goal, table-impl-Table-find-values_of-requires-goal,
+    table-impl-Table-insert-invariant_of-self-goal, table-impl-Table-insert-loop-at-2-preserved-goal,
+    table-impl-Table-insert-loop-at-preserved-goal, table-impl-Table-insert-returns-then-is_in_the_way-clause-refuses-goal,
+    table-key_at-returns-goal, table-segment_len-loop-at-preserved-goal, table-segment_len-returns-goal,
+    table-values_of-loop-pieces-preserved-goal, table-values_of-returns-goal, table-values_of-returns-then-pieces-eq257-goal
+from Rattle.rattle_http_rules.crate.proofs.Lists use
+    best, found, key_past, key_there, longer, past_it, still_sorted, stops_at_end, stops_at_slash, too_short, unlike
+from Rattle.rattle_http_rules.crate.proofs.Values use none_after, onto, onto_with
+from Rattle.rattle_http_rules.specs use
+    IsFirst, IsRefused, IsSorted, Picks, clashes, has_path, is_some, key_of, past, pieces_at, precedes, segment, starts_with, values, with_value
+from Rattle.rattle_http_rules.types use table-Route as Route
+from Rattle.rattle_http_rules.contracts use table-Route-impl-Clone-members
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Traits.Clone use all_equal, same
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌, ◌≢◌
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?, get_or, take
+from std.Bool use Bool, cond, false, true
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub answer-starts_http2-returns-then-rest-wanted {𝓁} : answer-starts_http2-returns-then-rest-wanted-goal {𝓁}
+answer-starts_http2-returns-then-rest-wanted known =
+    let wanted = known.loop-wanted.wanted.now in
+    let rest = known.loop-wanted.rest.now in
+    sym (known.loop-wanted.invariant ∙ elim known.after-if-is_empty-2.branch [
+      | inl way ↦ too_short wanted rest (sym known.is_empty-2.ensures.value ∙ known.loop-wanted-test.is)
+          (grind only (known.is_empty-3.ensures.value, way.if-is_empty.is))
+      | inr way ↦ unlike wanted rest way.element-rest.value way.element-wanted.value way.element-rest.is way.element-wanted.is
+          way.if-rest-wanted.is
+    ])
+
+pub method-choose-returns-then-has {𝓁} : method-choose-returns-then-has-goal {𝓁}
+method-choose-returns-then-has known = grind with_elements
+
+pub method-choose-returns-then-has-2 {𝓁} : method-choose-returns-then-has-2-goal {𝓁}
+method-choose-returns-then-has-2 known = grind with_elements
+
+pub method-choose-returns {𝓁} : method-choose-returns-goal {𝓁}
+method-choose-returns known = grind with_elements
+
+pub table-key_at-returns {𝓁} : table-key_at-returns-goal {𝓁}
+table-key_at-returns known =
+    let piece = known.element-routes.value in
+    let is : pieces_at known.args.routes.now known.args.at ≡ piece.pieces =
+        ap (λ it. it.pieces) (found known.args.routes.now known.args.at piece (record { pieces = []; id = 0 }) known.element-routes.is) in
+    subst (λ it. known.if-depth-len.value ≡ key_of (drop known.args.depth it)) (sym is)
+      (elim known.if-depth-len.branch [
+        | inl way ↦ way.value-is ∙ sym (key_there piece.pieces known.args.depth way.element-value.value
+            (subst (λ it. get_elem? it known.args.depth ≡ Some way.element-value.value) way.deref.ensures.value way.element-value.is))
+        | inr way ↦ way.value-is ∙ sym (key_past piece.pieces known.args.depth (grind only (way.if-depth-len.is, known.len.ensures.value)))
+      ])
+
+-- ---- Segments
+
+pub table-segment_len-loop-at-preserved {𝓁} : table-segment_len-loop-at-preserved-goal {𝓁}
+table-segment_len-loop-at-preserved known =
+    let path = known.args.path.now in
+    let at = known.loop-at.at in
+    let held = known.loop-at.invariant in
+    let next : known.at.result ≡ suc at = known.at.is ∙ omega in
+    (grind only (next, known.if-at-len.is, known.len.ensures.value),
+      subst (λ k. take k path ++ segment (drop k path) ≡ segment path) (sym next)
+        (longer path at known.element-path.value known.element-path.is known.if-path-ne47.is ∙ held.1),
+      subst (λ k. past (drop k path) ≡ past path) (sym next)
+        (past_it path at known.element-path.value known.element-path.is known.if-path-ne47.is ∙ held.2))
+
+pub table-segment_len-returns {𝓁} : table-segment_len-returns-goal {𝓁}
+table-segment_len-returns known =
+    let path = known.args.path.now in
+    let at = known.loop-at.at in
+    let held = known.loop-at.invariant in
+    let stops : (segment (drop at path) ≡ []) × (past (drop at path) ≡ drop at path) = elim known.not-then-at-len.branch [
+      | inl way ↦ stops_at_end path at (grind only (way.if-at-len.is, known.len.ensures.value))
+      | inr way ↦ stops_at_slash path at (way.element-path.is ∙ ap Some way.if-path-ne47.is)
+    ] in
+    (held.0, sym (none_after (take at path)) ∙ ap (take at path ++◌) (sym stops.0) ∙ held.1, sym stops.1 ∙ held.2)
+
+-- ---- Values
+
+abbrev Slices : Type 0
+Slices = List (RefValue (List ℕ))
+
+abbrev texts : Slices → List (List ℕ)
+texts all = map (λ it. it.now) all
+
+one_more_text : (all : Slices) (last : RefValue (List ℕ)) → texts (all ++ [ last ]) ≡ texts all ++ [ last.now ]
+one_more_text [] last = refl
+one_more_text (x ∷ all) last = ap (x.now ∷◌) (one_more_text all last)
+
+at_wildcard : (pieces path : List ℕ) → get_elem? pieces 0 ≡ Some 257 → eqb (length path) 0 ≡ false → values pieces path ≡ Some [ path ]
+at_wildcard [] path is some = absurd (grind (is))
+at_wildcard (x ∷ pieces) [] is some = absurd (grind (some))
+at_wildcard (x ∷ pieces) (y ∷ path) is some = grind (is)
+
+at_parameter : (pieces path : List ℕ) → get_elem? pieces 0 ≡ Some 256 → eqb (length path) 0 ≡ false
+    → values pieces path ≡ with_value (segment path) (values (drop 1 pieces) (past path))
+at_parameter [] path is some = absurd (grind (is))
+at_parameter (x ∷ pieces) [] is some = absurd (grind (some))
+at_parameter (x ∷ pieces) (y ∷ path) is some =
+    ap (λ it. cond it (with_value (segment (y ∷ path)) (values pieces (past (y ∷ path))))
+          (cond (eqb x 257) (Some [ y ∷ path ]) (cond (eqb x y) (values pieces path) None))) (same (grind (is)))
+  where
+    same : x ≡ 256 → eqb x 256 ≡ true
+    same is = grind (is)
+
+at_letter : (pieces path : List ℕ) (piece : ℕ) → get_elem? pieces 0 ≡ Some piece → eqb (length path) 0 ≡ false
+    → piece ≢ 256 → piece ≢ 257 → has_path pieces path ≡ true → values pieces path ≡ values (drop 1 pieces) (drop 1 path)
+at_letter [] path piece is some _ _ has = absurd (grind (is))
+at_letter (x ∷ pieces) [] piece is some _ _ has = absurd (grind (some))
+at_letter (x ∷ pieces) (y ∷ path) piece is some one two has = grind (is, one, two, has)
+
+ended : (pieces path : List ℕ) → has_path pieces path ≡ true → (length pieces ≡ 0) ⊎ (length path ≡ 0) → values pieces path ≡ Some []
+ended [] [] has is = refl
+ended [] (y ∷ path) has is = absurd (grind only (has))
+ended (x ∷ pieces) [] has is = absurd (grind only (has))
+ended (x ∷ pieces) (y ∷ path) has (inl is) = absurd (grind (is))
+ended (x ∷ pieces) (y ∷ path) has (inr is) = absurd (grind (is))
+
+without : (value : List ℕ) (others : Option (List (List ℕ))) → is_some (with_value value others) ≡ true → is_some others ≡ true
+without value None is = is
+without value (Some _) _ = refl
+
+pub table-values_of-returns-then-pieces-eq257 {𝓁} : table-values_of-returns-then-pieces-eq257-goal {𝓁}
+table-values_of-returns-then-pieces-eq257 known =
+    let all = known.loop-pieces.all in
+    let path = known.loop-pieces.path in
+    known.loop-pieces.invariant.1
+      ∙ ap (onto (texts all)) (at_wildcard known.loop-pieces.pieces.now path.now (known.element-pieces.is ∙ ap Some known.if-pieces-eq257.is)
+          (sym known.is_empty-then-not-is_empty.ensures.value ∙ known.if-not-is_empty-then-not-is_empty.is))
+      ∙ ap Some (sym (one_more_text all path) ∙ ap texts (sym known.push.ensures.value))
+
+pub table-values_of-loop-pieces-preserved {𝓁} : table-values_of-loop-pieces-preserved-goal {𝓁}
+table-values_of-loop-pieces-preserved known =
+    let pieces = known.loop-pieces.pieces.now in
+    let path = known.loop-pieces.path.now in
+    let all = known.loop-pieces.all in
+    let held = known.loop-pieces.invariant in
+    let some = sym known.is_empty-then-not-is_empty.ensures.value ∙ known.if-not-is_empty-then-not-is_empty.is in
+    let Held : List ℕ → List ℕ → Slices → Type 0 = λ pieces path all. (has_path pieces path ≡ true)
+          × (values known.args.pieces.now known.args.path.now ≡ onto (texts all) (values pieces path)) in
+    subst (λ it. Held it known.if-pieces-eq256.path.now known.if-pieces-eq256.all) (sym known.checked_subslice-pieces.ensures.picks)
+      (elim known.if-pieces-eq256.branch [
+        | inl way ↦
+            let is = at_parameter pieces path (known.element-pieces.is ∙ ap Some way.if-pieces-eq256.is) some in
+            let size = way.segment_len-size in
+            let after : known.if-pieces-eq256.path.now ≡ past path =
+                ap (λ it. it.now) way.path-is ∙ way.checked_subslice-path.ensures.picks ∙ size.ensures.value.2 in
+            let value : way.checked_subslice.result.now ≡ segment path = way.checked_subslice.ensures.picks ∙ size.ensures.value.1 in
+            let more : texts known.if-pieces-eq256.all ≡ texts all ++ [ segment path ] =
+                ap texts (way.all-is ∙ way.push-then-pieces-eq256.ensures.value) ∙ one_more_text all way.checked_subslice.result
+                  ∙ ap (λ it. texts all ++ [ it ]) value in
+            (subst (λ it. has_path (drop 1 pieces) it ≡ true) (sym after)
+                (without (segment path) (values (drop 1 pieces) (past path)) (sym (ap is_some is) ∙ held.0)),
+              held.1 ∙ ap (onto (texts all)) is ∙ onto_with (texts all) (segment path) (values (drop 1 pieces) (past path))
+                ∙ ap (λ it. onto it (values (drop 1 pieces) (past path))) (sym more)
+                ∙ ap (λ it. onto (texts known.if-pieces-eq256.all) (values (drop 1 pieces) it)) (sym after))
+        | inr way ↦
+            let is = at_letter pieces path known.element-pieces.value known.element-pieces.is some way.if-pieces-eq256.is
+                known.if-pieces-eq257.is held.0 in
+            let after : known.if-pieces-eq256.path.now ≡ drop 1 path =
+                ap (λ it. it.now) way.path-is ∙ way.checked_subslice-path-else-pieces-eq256.ensures.picks in
+            (subst (λ it. has_path (drop 1 pieces) it ≡ true) (sym after) (sym (ap is_some is) ∙ held.0),
+              held.1 ∙ ap (onto (texts all)) is
+                ∙ ap (λ it. onto (texts it) (values (drop 1 pieces) (drop 1 path))) (sym way.all-is)
+                ∙ ap (λ it. onto (texts known.if-pieces-eq256.all) (values (drop 1 pieces) it)) (sym after))
+      ])
+
+pub table-values_of-returns {𝓁} : table-values_of-returns-goal {𝓁}
+table-values_of-returns known =
+    let pieces = known.loop-pieces.pieces.now in
+    let path = known.loop-pieces.path.now in
+    let held = known.loop-pieces.invariant in
+    let over : (length pieces ≡ 0) ⊎ (length path ≡ 0) = elim known.not-then-not-is_empty.branch [
+      | inl way ↦ inl (grind only (way.if-not-is_empty.is, known.is_empty.ensures.value))
+      | inr way ↦ inr (grind only (way.if-not-is_empty-then-not-is_empty.is, way.is_empty-then-not-is_empty.ensures.value))
+    ] in
+    held.1 ∙ ap (onto (texts known.loop-pieces.all)) (ended pieces path held.0 over) ∙ ap Some (none_after (texts known.loop-pieces.all))
+
+-- ---- The table
+
+abbrev specs_of : List Route → List Route
+specs_of routes = routes
+
+-- ---- `find`
+
+pub table-impl-Table-find-values_of-requires {𝓁} : table-impl-Table-find-values_of-requires-goal {𝓁}
+table-impl-Table-find-values_of-requires known =
+    let routes = known.fields_of-self.routes in
+    let at = known.in_ok-at.field-0 in
+    let first = subst (λ it. IsFirst it 0 known.len.result 0 known.args.path.now (Some at)) known.as_slice.ensures.value
+        (subst (IsFirst known.as_slice.result.now 0 known.len.result 0 known.args.path.now) known.in_ok-at.is known.seek-at.ensures.value) in
+    let route = found routes at known.element-value.value (record { pieces = []; id = 0 })
+        (subst (λ it. get_elem? it at ≡ Some known.element-value.value) known.deref.ensures.value known.element-value.is) in
+    subst (λ it. has_path it known.args.path.now ≡ true) (ap (λ it. it.pieces) route ∙ sym known.as_slice-2.ensures.value) first.2
+
+pub table-impl-Table-find-returns {𝓁} : table-impl-Table-find-returns-goal {𝓁}
+table-impl-Table-find-returns known =
+    let routes = known.fields_of-self.routes in
+    let path = known.args.path.now in
+    let at = known.in_ok-at.field-0 in
+    let first = subst (λ it. IsFirst it 0 known.len.result 0 path (Some at)) known.as_slice.ensures.value
+        (subst (IsFirst known.as_slice.result.now 0 known.len.result 0 path) known.in_ok-at.is known.seek-at.ensures.value) in
+    let all_of = subst (λ size. IsFirst routes 0 size 0 path (Some at)) known.len.ensures.value first in
+    let route = found routes at known.element-value.value (record { pieces = []; id = 0 })
+        (subst (λ it. get_elem? it at ≡ Some known.element-value.value) known.deref.ensures.value known.element-value.is) in
+    subst (λ it. Picks (specs_of it) path (Some (known.element-value.value.id, known.values_of.result))) (sym known.fields_of-self.is)
+      (at, all_of.1, ap (λ it. it.id) route,
+        subst (λ it. values it path ≡ Some (texts known.values_of.result)) (known.as_slice-2.ensures.value ∙ sym (ap (λ it. it.pieces) route))
+          known.values_of.ensures.value,
+        best routes path at known.invariant_of-self.is_sorted all_of)
+
+-- ---- `insert`
+
+-- What holds below a place and at it holds below the next one.
+up_to : (Holds : ℕ → Type 0) (at other : ℕ) → ((it : ℕ) → it < at → Holds it) → Holds at → other < at + 1 → Holds other
+up_to Holds at other below this less = cases (eqb other at) refl
+  where
+    cases : (same : Bool) → eqb other at ≡ same → Holds other
+    cases true same = subst Holds (grind (same)) this
+    cases false same = below other (grind (same, less))
+
+abbrev none : Route
+none = record { pieces = []; id = 0 }
+
+element : (own seen : List Route) (at : ℕ) (value : Route) → seen ≡ own → get_elem? seen at ≡ Some value → get_or own at none ≡ value
+element own seen at value same is = found own at value none (subst (λ it. get_elem? it at ≡ Some value) same is)
+
+pub table-impl-Table-insert-loop-at-preserved {𝓁} : table-impl-Table-insert-loop-at-preserved-goal {𝓁}
+table-impl-Table-insert-loop-at-preserved known =
+    let routes = known.fields_of-self.routes in
+    let at = known.loop-at.at in
+    let pieces = known.args.pieces in
+    let Held : List Route → Type 0 = λ it. (known.at.result ≤ length it)
+          × ((other : ℕ) → other < known.at.result → clashes (pieces_at it other) pieces ≡ false) in
+    let held = subst (λ it. (at ≤ length (specs_of it)) × ((other : ℕ) → other < at → clashes (pieces_at (specs_of it) other) pieces ≡ false))
+        known.fields_of-self.is known.loop-at.invariant in
+    let this : clashes (pieces_at routes at) pieces ≡ false =
+        ap (λ it. clashes it.pieces pieces) (element routes known.deref.result.now at known.element-value.value known.deref.ensures.value known.element-value.is)
+          ∙ ap (λ it. clashes it pieces) (sym known.as_slice.ensures.value)
+          ∙ ap (clashes known.as_slice.result.now) (sym known.as_slice-2.ensures.value)
+          ∙ sym known.is_in_the_way.ensures.value ∙ known.if-is_in_the_way.is in
+    subst (λ it. Held (specs_of it)) (sym known.fields_of-self.is)
+      (grind only (known.at.is, known.loop-at-test.is, known.len.ensures.value),
+        λ other less. up_to (λ it. clashes (pieces_at routes it) pieces ≡ false) at other held.1 this (grind only (less, known.at.is)))
+
+pub table-impl-Table-insert-loop-at-2-preserved {𝓁} : table-impl-Table-insert-loop-at-2-preserved-goal {𝓁}
+table-impl-Table-insert-loop-at-2-preserved known =
+    let routes = known.fields_of-self.routes in
+    let at = known.loop-at-2.at in
+    let pieces = known.args.pieces in
+    let Held : List Route → Type 0 = λ it. (known.at.result ≤ length it)
+          × ((other : ℕ) → other < known.at.result → precedes (pieces_at it other) pieces ≡ true) in
+    let held = subst (λ it. (at ≤ length (specs_of it)) × ((other : ℕ) → other < at → precedes (pieces_at (specs_of it) other) pieces ≡ true))
+        known.fields_of-self.is known.loop-at-2.invariant in
+    let this : precedes (pieces_at routes at) pieces ≡ true =
+        ap (λ it. precedes it.pieces pieces) (element routes known.deref-then-at-len.result.now at known.element-value.value
+            known.deref-then-at-len.ensures.value known.element-value.is)
+          ∙ ap (λ it. precedes it pieces) (sym known.as_slice-then-at-len.ensures.value)
+          ∙ ap (precedes known.as_slice-then-at-len.result.now) (sym known.as_slice-then-at-len-2.ensures.value)
+          ∙ sym known.goes_first.ensures.value ∙ known.if-goes_first.is in
+    subst (λ it. Held (specs_of it)) (sym known.fields_of-self.is)
+      (grind only (known.at.is, known.if-at-len.is, known.len-2.ensures.value),
+        λ other less. up_to (λ it. precedes (pieces_at routes it) pieces ≡ true) at other held.1 this (grind only (less, known.at.is)))
+
+pub table-impl-Table-insert-returns-then-is_in_the_way-clause-refuses {𝓁} : table-impl-Table-insert-returns-then-is_in_the_way-clause-refuses-goal {𝓁}
+table-impl-Table-insert-returns-then-is_in_the_way-clause-refuses known other is =
+    let routes = known.fields_of-self.routes in
+    let at = known.loop-at.at in
+    let pieces = known.args.pieces in
+    let id : known.element-value-2.value.id ≡ other = grind only (is) in
+    subst (λ it. IsRefused pieces other (specs_of it) (specs_of known.args.self.new)) (sym known.fields_of-self.is)
+      (at, grind only (known.loop-at-test.is, known.len.ensures.value),
+        ap (λ it. it.id) (element routes known.deref-then-is_in_the_way.result.now at known.element-value-2.value
+            known.deref-then-is_in_the_way.ensures.value known.element-value-2.is) ∙ id,
+        ap (λ it. clashes it.pieces pieces) (element routes known.deref.result.now at known.element-value.value known.deref.ensures.value known.element-value.is)
+          ∙ ap (λ it. clashes it pieces) (sym known.as_slice.ensures.value)
+          ∙ ap (clashes known.as_slice.result.now) (sym known.as_slice-2.ensures.value)
+          ∙ sym known.is_in_the_way.ensures.value ∙ known.if-is_in_the_way.is,
+        ap specs_of (known.end-self ∙ known.fields_of-self.is))
+
+pub table-impl-Table-insert-invariant_of-self {𝓁} : table-impl-Table-insert-invariant_of-self-goal {𝓁}
+table-impl-Table-insert-invariant_of-self known =
+    let routes = known.fields_of-self.routes in
+    let at = known.loop-at-2.at in
+    let pieces = known.args.pieces in
+    let none_clash = subst (λ it. (known.loop-at.at ≤ length (specs_of it))
+            × ((other : ℕ) → other < known.loop-at.at → clashes (pieces_at (specs_of it) other) pieces ≡ false))
+        known.fields_of-self.is known.loop-at.invariant in
+    let held = subst (λ it. (at ≤ length (specs_of it)) × ((other : ℕ) → other < at → precedes (pieces_at (specs_of it) other) pieces ≡ true))
+        known.fields_of-self.is known.loop-at-2.invariant in
+    record { is_sorted = subst IsSorted (sym known.insert.ensures.value)
+      (still_sorted routes at (record { pieces = pieces; id = known.args.id }) held.0 known.invariant_of-self.is_sorted
+        (λ other less. none_clash.1 other (grind only (less, known.loop-at-test.is, known.len.ensures.value)))
+        held.1
+        λ inside. elim known.not-then-at-len.branch [
+          | inl way ↦ absurd (grind only (inside, way.if-at-len.is, known.len-2.ensures.value))
+          | inr way ↦
+              ap (λ it. precedes it.pieces pieces) (element routes way.deref-then-at-len.result.now at way.element-value.value
+                  way.deref-then-at-len.ensures.value way.element-value.is)
+                ∙ ap (λ it. precedes it pieces) (sym way.as_slice-then-at-len.ensures.value)
+                ∙ ap (precedes way.as_slice-then-at-len.result.now) (sym way.as_slice-then-at-len-2.ensures.value)
+                ∙ sym way.goes_first.ensures.value ∙ way.if-goes_first.is
+        ]) }
+
+route_equal {𝓁} : (original clone : Route) → (table-Route-impl-Clone-members {𝓁}).is_clone original clone → clone ≡ original
+route_equal original clone parts = parts.1 (all_equal same)
+
+pub table-Table-impl-Clone-clone-invariant_of-result {𝓁} : table-Table-impl-Clone-clone-invariant_of-result-goal {𝓁}
+table-Table-impl-Clone-clone-invariant_of-result known =
+    record { is_sorted = subst IsSorted (sym (all_equal {R = (table-Route-impl-Clone-members {𝓁}).is_clone} (route_equal {𝓁}) known.fields_of-value.routes known.clone.result known.clone.ensures.value)) known.invariant_of-value.is_sorted }

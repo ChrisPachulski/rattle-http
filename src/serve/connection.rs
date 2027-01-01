@@ -8,11 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rattle_httpcore::body::{Body as _, Frame};
 use rattle_httpcore::h1::{
-    BodySize, CONTINUE, Decoded, Decoder, Encoder, Framing, H2_PREFACE, HeadReader, MAX_HEAD_SIZE,
+    BodySize, CONTINUE, Decoded, Decoder, Encoder, Framing, HeadReader, MAX_HEAD_SIZE,
     ReadBuffer, RequestHead, encode_response, has_option,
 };
 use rattle_httpcore::header::{self, HeaderValue};
-use rattle_httpcore::{Bytes, Method, Version, date, response};
+use rattle_httpcore::{Bytes, HeaderMap, HeaderName, Method, StatusCode, Version, date, response};
 use rattle_rt::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::incoming::{BodySender, channel};
@@ -21,6 +21,12 @@ use crate::body::Body;
 use crate::extract::Request;
 use crate::response::Response;
 use crate::routing::Route;
+use crate::rules::{Answer, Lacks, persistence, starts_http2};
+
+/// Whether any header of this name has the option in its list.
+fn has_any(headers: &HeaderMap, name: HeaderName, option: &str) -> bool {
+    headers.get_all(name).into_iter().any(|value| has_option(value, option))
+}
 
 /// The connection can't go on, and what wasn't sent yet is lost.
 struct Broken;
@@ -84,8 +90,6 @@ pub(super) struct Connection<Io> {
     is_read_blocked: bool,
     reads_again: bool,
     heads: HeadReader,
-    /// Not enough came yet to tell that this isn't HTTP/2.
-    is_first: bool,
     output: Vec<u8>,
     /// How much of it is sent.
     sent: usize,
@@ -113,7 +117,6 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
             is_read_blocked: false,
             reads_again: false,
             heads: HeadReader::new(),
-            is_first: true,
             output: Vec::new(),
             sent: 0,
             reading: Reading::Head,
@@ -235,11 +238,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
 
     /// Reads once from the socket. Zero is the end.
     fn poll_input(&mut self, cx: &mut Context<'_>) -> Poll<Result<usize, Broken>> {
-        let size = if self.is_first {
-            H2_PREFACE.len() - self.input.len()
-        } else {
-            self.read_size
-        };
+        let size = self.read_size;
         let mut space = ReadBuf::new(self.input.space(size));
         let result = Pin::new(&mut self.io).poll_read(cx, &mut space);
         let count = space.filled().len();
@@ -249,9 +248,6 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
             Poll::Pending => return Poll::Pending,
             Poll::Ready(Err(_)) => return Poll::Ready(Err(Broken)),
             Poll::Ready(Ok(())) => {}
-        }
-        if self.is_first {
-            return Poll::Ready(Ok(count));
         }
         if count >= size {
             self.read_size = (size * 2).min(MAX_HEAD_SIZE);
@@ -318,20 +314,6 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
     /// request was refused.
     fn poll_head(&mut self, cx: &mut Context<'_>) -> Step {
         loop {
-            if self.is_first {
-                if self.input.as_slice().starts_with(H2_PREFACE) {
-                    return Err(Broken);
-                }
-                if H2_PREFACE.starts_with(self.input.as_slice()) {
-                    match self.poll_input(cx) {
-                        Poll::Pending => return Ok(false),
-                        Poll::Ready(Ok(count)) if count > 0 => continue,
-                        Poll::Ready(Ok(_)) => {}
-                        Poll::Ready(Err(Broken)) => return Err(Broken),
-                    }
-                }
-                self.is_first = false;
-            }
             match self.heads.request(&mut self.input) {
                 Ok(Some(head)) => {
                     self.start(head);
@@ -340,8 +322,10 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
                 Ok(None) => {}
                 Err(e) => {
                     self.close_read();
+                    // HTTP/2 gets no answer, if all of its preface is here. Otherwise it is a malformed request.
+                    let speaks_http2 = starts_http2(self.input.as_slice());
                     let status = e.status().ok_or(Broken)?;
-                    if !matches!(self.writing, Writing::Head) {
+                    if speaks_http2 || !matches!(self.writing, Writing::Head) {
                         return Err(Broken);
                     }
                     let mut parts = response::Parts::default();
@@ -374,11 +358,7 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
         };
         self.method = Some(head.parts.method.clone());
         self.is_http_10 = head.parts.version == Version::HTTP_10;
-        self.sends_trailers = head
-            .parts
-            .headers
-            .get(header::TE)
-            .is_some_and(|value| value.as_bytes() == b"trailers");
+        self.sends_trailers = has_any(&head.parts.headers, header::TE, "trailers");
         let body = match head.framing {
             Framing::Length(0) => {
                 self.reading = Reading::Done;
@@ -562,22 +542,27 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Connection<Io> {
     }
 
     fn write_head(&mut self, mut parts: response::Parts, size: BodySize) {
-        let is_disabled = self.keep_alive == KeepAlive::Disabled;
+        let (goes_on, lacks) = persistence(&Answer {
+            is_to_http_10: self.is_http_10,
+            is_http_10: parts.version == Version::HTTP_10,
+            is_switching: parts.status == StatusCode::SWITCHING_PROTOCOLS,
+            can_go_on: self.keep_alive != KeepAlive::Disabled,
+            says_keep_alive: has_any(&parts.headers, header::CONNECTION, "keep-alive"),
+            says_close: has_any(&parts.headers, header::CONNECTION, "close"),
+        });
+        if !goes_on {
+            self.keep_alive = KeepAlive::Disabled;
+        }
+        let option = match lacks {
+            Lacks::Nothing => None,
+            Lacks::KeepAlive => Some("keep-alive"),
+            Lacks::Close => Some("close"),
+        };
+        if let Some(option) = option {
+            parts.headers.append(header::CONNECTION, HeaderValue::from_static(option));
+        }
         if self.is_http_10 {
-            let connection = parts.headers.get(header::CONNECTION);
-            if !connection.is_some_and(|value| has_option(value, "keep-alive")) {
-                if parts.version == Version::HTTP_10 {
-                    self.keep_alive = KeepAlive::Disabled;
-                } else if !is_disabled {
-                    let value = HeaderValue::from_static("keep-alive");
-                    parts.headers.insert(header::CONNECTION, value);
-                }
-            }
             parts.version = Version::HTTP_10;
-        } else if is_disabled {
-            parts
-                .headers
-                .insert(header::CONNECTION, HeaderValue::from_static("close"));
         }
         self.update_date();
         let written = encode_response(

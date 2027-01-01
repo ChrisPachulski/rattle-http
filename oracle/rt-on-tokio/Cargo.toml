@@ -13,5 +13,5 @@ doctest = false
 [dependencies]
 futures-util = "=0.3.34"
 rattle_futures = { path = "../../../rattle-futures" }
-tokio = { version = "=1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "=0.7.20", features = ["io", "rt"] }

@@ -9,6 +9,7 @@ use crate::BoxFuture;
 use crate::extract::Request;
 use crate::handler::Handler;
 use crate::response::{IntoResponse, Response};
+use crate::rules;
 use crate::tower::{Layer, Service};
 
 pub(super) const NO_ROUTES: &str = "Adding a route_layer before any routes is a no-op. \
@@ -26,6 +27,10 @@ const METHODS: [Method; 9] = [
     Method::TRACE,
     Method::CONNECT,
 ];
+
+/// The places of `GET` and `HEAD` in it.
+const GET: usize = 0;
+const HEAD: usize = 1;
 
 fn index_of(method: &Method) -> Option<usize> {
     METHODS.iter().position(|known| known == method)
@@ -290,14 +295,12 @@ impl<S: Clone + Send + Sync + 'static> MethodRouter<S> {
 
     pub(super) fn start(&self, request: Request, state: S) -> Started {
         let method = request.method().clone();
-        let mut target: Option<&Target<S>> = None;
-        if let Some(at) = index_of(&method) {
-            target = self.targets[at].as_ref();
-            if target.is_none() && method == Method::HEAD {
-                target = self.targets[0].as_ref();
-            }
+        let mut has = [false; METHODS.len()];
+        for (has, target) in has.iter_mut().zip(self.targets.iter()) {
+            *has = target.is_some();
         }
-        match target {
+        let chosen = rules::choose(has.as_slice(), index_of(&method), GET, HEAD);
+        match chosen.and_then(|at| self.targets[at].as_ref()) {
             Some(target) => Started::new(&method, target.start(request, state), None),
             None => Started::new(
                 &method,

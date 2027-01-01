@@ -211,6 +211,20 @@ fn a_thing() -> Thing {
     }
 }
 
+/// A response with these `connection` lines, which have a `;` between them, and maybe of HTTP/1.0.
+async fn says(Path((lines, is_old, status)): Path<(String, bool, u16)>) -> Response {
+    let mut response = "says".into_response();
+    for line in lines.split(';').filter(|line| *line != "-") {
+        let value = line.parse().unwrap();
+        response.headers_mut().append(header::CONNECTION, value);
+    }
+    if is_old {
+        *response.version_mut() = Version::HTTP_10;
+    }
+    *response.status_mut() = StatusCode::from_u16(status).unwrap();
+    response
+}
+
 fn values() -> Router<AppState> {
     let with_two_lists = || async {
         let own = [(HeaderName::from_static("x-b"), "3".to_string())];
@@ -297,6 +311,7 @@ fn values() -> Router<AppState> {
         .route("/dated", get(|| async { ([(header::DATE, "then")], "d") }))
         .route("/early", get(|| async { StatusCode::EARLY_HINTS }))
         .route("/switch", get(|| async { StatusCode::SWITCHING_PROTOCOLS }))
+        .route("/says/{lines}/{is_old}/{status}", get(says))
 }
 
 async fn collect_some(body: Body) -> String {

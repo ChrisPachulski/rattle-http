@@ -44,7 +44,7 @@ struct Entry<S> {
 pub(super) struct PathRouter<S> {
     entries: Vec<Entry<S>>,
     /// Gives indices of `entries`.
-    matcher: Arc<Matcher<usize>>,
+    matcher: Arc<Matcher>,
     is_fallback: bool,
     pub(super) checks_v07: bool,
 }
@@ -114,7 +114,7 @@ impl<S: Clone + Send + Sync + 'static> PathRouter<S> {
     }
 
     fn replace(&mut self, path: &str, endpoint: Endpoint<S>) {
-        let found = self.matcher.at(path).map(|(at, _)| *at);
+        let found = self.matcher.at(path).map(|(at, _)| at);
         match found {
             Some(at) => self.entries[at].endpoint = endpoint,
             None => super::expect_route(self.route_endpoint(path, endpoint)),
@@ -159,7 +159,7 @@ impl<S: Clone + Send + Sync + 'static> PathRouter<S> {
     ) -> Result<(), String> {
         self.check_path(path)?;
         let mut matcher = (*self.matcher).clone();
-        if let Err(e) = matcher.insert(path, self.entries.len()) {
+        if let Err(e) = matcher.insert(path) {
             return Err(format!("Invalid route {:?}: {}", path, e));
         }
         self.matcher = Arc::new(matcher);
@@ -281,7 +281,7 @@ impl<S: Clone + Send + Sync + 'static> PathRouter<S> {
         params.retain(|(name, _)| !name.starts_with(PRIVATE));
         add_url_params(&mut parts.extensions, params.as_slice());
         let request = Request::from_parts(parts, body);
-        Ok(match &self.entries[*at].endpoint {
+        Ok(match &self.entries[at].endpoint {
             Endpoint::Methods(methods) => methods.start(request, state),
             Endpoint::Route(route) => {
                 let method = request.method().clone();

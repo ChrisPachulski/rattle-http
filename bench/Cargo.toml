@@ -3,6 +3,16 @@ name = "bench_http"
 version = "0.1.0"
 edition = "2024"
 publish = false
+# routes.rs is a program of its own.
+autobins = false
+
+[[bin]]
+name = "bench_http"
+path = "src/main.rs"
+
+[[bin]]
+name = "bench_routes"
+path = "src/routes.rs"
 
 [workspace]
 

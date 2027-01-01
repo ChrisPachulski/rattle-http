@@ -9,6 +9,7 @@ rattle_library(
         "@rattle_httpcore//:rattle_httpcore",
         "@rattle_json//:rattle_json",
         "@rattle_rt//:rattle_rt",
+        "//rules:rattle_http_rules",
         "@rattle//library/std",
     ],
 )

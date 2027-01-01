@@ -140,6 +140,77 @@ fn every_early_end() {
     });
 }
 
+/// What the client and the handler say of the connection, in every combination.
+#[test]
+fn every_connection_header() {
+    with_paused_clock(async {
+        let mut cases: Vec<Vec<Step>> = Vec::new();
+        for lines in ["-", "x", "close", "CLOSE", "keep-alive", "x;close", "x;keep-alive", "close;keep-alive", "x,%20Keep-Alive", "upgrade,close"] {
+            for is_old in [false, true] {
+                for status in [200, 101, 204, 404] {
+                    for version in ["1.1", "1.0"] {
+                        for line in ["", "connection: close\r\n", "connection: keep-alive\r\n", "connection: x\r\nconnection: keep-alive\r\n"] {
+                            let head = format!("GET /values/says/{lines}/{is_old}/{status} HTTP/{version}\r\n{line}\r\n");
+                            cases.push(sent(&format!("{head}{NEXT}")));
+                        }
+                    }
+                }
+            }
+        }
+        let tally = compare_all("every connection header", None, cases).await;
+        assert!(tally.ends.len() == 2);
+    });
+}
+
+/// HTTP/2's preface and what looks like it, cut at every place and at every two places.
+#[test]
+fn every_cut_of_the_preface() {
+    with_paused_clock(async {
+        const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+        let settings = b"\0\0\0\x04\0\0\0\0\0";
+        let mut texts: Vec<Vec<u8>> = Vec::new();
+        for before in ["", "\n", "\r\n", "\r\n\r\n", "\n\r\n", "\r", " "] {
+            for after in [&b""[..], settings, NEXT.as_bytes()] {
+                texts.push([before.as_bytes(), PREFACE, after].concat());
+            }
+        }
+        // One byte is another one, or is missing, or what follows is a request.
+        for at in 0..PREFACE.len() {
+            for other in [b'x', b'1', b' ', b'\r', b'\n'] {
+                let mut text = PREFACE.to_vec();
+                text[at] = other;
+                texts.push(text);
+            }
+            let mut text = PREFACE.to_vec();
+            text.remove(at);
+            texts.push(text);
+            texts.push([&PREFACE[..at], NEXT.as_bytes()].concat());
+        }
+        texts.push(b"PRI * HTTP/1.1\r\n\r\nSM\r\n\r\n".to_vec());
+        texts.push(b"PRI /values/text HTTP/1.1\r\n\r\n".to_vec());
+        let send = |bytes: &[u8]| Step::Send(bytes.to_vec());
+        let mut cases: Vec<Vec<Step>> = Vec::new();
+        for (number, text) in texts.iter().enumerate() {
+            for at in 0..=text.len() {
+                let (first, rest) = text.split_at(at);
+                cases.push(vec![send(first), Step::Wait(1), send(rest)]);
+                cases.push(vec![send(first), Step::Wait(1), Step::End]);
+                // All pairs of cuts for the preface itself, with and without line breaks before it.
+                if number % 3 == 0 && number < 21 {
+                    for next in 0..=rest.len() {
+                        let (second, third) = rest.split_at(next);
+                        cases.push(vec![send(first), Step::Wait(1), send(second), Step::Wait(1), send(third)]);
+                    }
+                }
+            }
+            cases.push(text.iter().flat_map(|b| [Step::Send(vec![*b]), Step::Wait(1)]).collect());
+        }
+        let tally = compare_all("every cut of the preface", None, cases).await;
+        // Some are closed without an answer, and some get one.
+        assert!(tally.responses["400"] > 1000 && tally.responses.contains_key("200"));
+    });
+}
+
 #[test]
 fn sizes_at_the_limits() {
     with_paused_clock(async {

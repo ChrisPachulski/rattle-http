@@ -1,0 +1,119 @@
+-- How a search narrows the range of routes that begin like the path.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, length, ◌≡◌, ◌≢◌
+from Rattle.rattle_http_rules.specs use
+    HasNone, InOrder, IsFirst, has_path, is_some, key, key_of, past, pieces_at, precedes, rest_at, segment, values, with_value
+from Rattle.rattle_http_rules.types use table-Route as Route
+from native.Bool use eqb, ltb
+from native.List use drop, drop-drop, get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- What a route's next piece says
+
+pub key_le : (x y : List ℕ) → precedes x y ≡ true → key_of x ≤ key_of y
+key_le [] y is = omega
+key_le (a ∷ x) [] is = absurd (grind only (is))
+key_le (a ∷ x) (b ∷ y) is = by_cases (eqb a b) refl
+  where
+    by_cases : (same : Bool) → eqb a b ≡ same → a + 1 ≤ b + 1
+    by_cases true same = grind (same)
+    by_cases false same = grind (same, is)
+
+pub tails : (x y : List ℕ) (k : ℕ) → key_of x ≡ k + 1 → key_of y ≡ k + 1
+    → precedes x y ≡ true → precedes (drop 1 x) (drop 1 y) ≡ true
+tails [] y k one two is = absurd (grind only (one))
+tails (a ∷ x) [] k one two is = absurd (grind only (two))
+tails (a ∷ x) (b ∷ y) k one two is = grind (one, two, is)
+
+still : (value : List ℕ) (others : Option (List (List ℕ))) → is_some (with_value value others) ≡ is_some others
+still value None = refl
+still value (Some others) = refl
+
+pub unfit : (x path : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte
+    → key_of x ≢ byte + 1 → key_of x ≢ 257 → key_of x ≢ 258 → has_path x path ≡ false
+unfit x [] byte head _ _ _ = absurd (grind (head))
+unfit [] (c ∷ path) byte head _ _ _ = refl
+unfit (p ∷ x) (c ∷ path) byte head one two three = grind (head, one, two, three)
+
+pub letter : (x path : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte → byte < 256
+    → key_of x ≡ byte + 1 → has_path x path ≡ has_path (drop 1 x) (drop 1 path)
+letter x [] byte head _ _ = absurd (grind (head))
+letter [] (c ∷ path) byte head _ is = absurd (grind only (is))
+letter (p ∷ x) (c ∷ path) byte head small is = grind (head, small, is)
+
+pub parameter : (x path : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte
+    → key_of x ≡ 257 → has_path x path ≡ has_path (drop 1 x) (past path)
+parameter x [] byte head _ = absurd (grind (head))
+parameter [] (c ∷ path) byte head is = absurd (grind only (is))
+parameter (p ∷ x) (c ∷ path) byte head is = first ∙ still (segment (c ∷ path)) (values x (past (c ∷ path)))
+  where
+    first : has_path (p ∷ x) (c ∷ path) ≡ is_some (with_value (segment (c ∷ path)) (values x (past (c ∷ path))))
+    first = grind (is)
+
+pub wildcard : (x path : List ℕ) (byte : ℕ) → get_elem? path 0 ≡ Some byte → key_of x ≡ 258 → has_path x path ≡ true
+wildcard x [] byte head _ = absurd (grind (head))
+wildcard [] (c ∷ path) byte head is = absurd (grind only (is))
+wildcard (p ∷ x) (c ∷ path) byte head is = grind (is)
+
+pub at_end : (x path : List ℕ) → length path ≡ 0 → has_path x path ≡ eqb (key_of x) 0
+at_end x (c ∷ path) is = absurd (grind (is))
+at_end [] [] is = refl
+at_end (p ∷ x) [] is = grind
+
+-- ---- Ranges
+
+pub next : (routes : List Route) (at depth : ℕ) → rest_at routes at (depth + 1) ≡ drop 1 (rest_at routes at depth)
+next routes at depth = grind drop-drop
+
+same_or_less : (one two : ℕ) → one ≤ two → (one ≡ two) ⊎ (one < two)
+same_or_less one two is = by_cases (ltb one two) refl
+  where
+    by_cases : (less : Bool) → ltb one two ≡ less → (one ≡ two) ⊎ (one < two)
+    by_cases true less = inr (grind (less))
+    by_cases false less = inl (grind (less, is))
+
+pub mono : (routes : List Route) («from» to depth one two : ℕ) → InOrder routes «from» to depth
+    → «from» ≤ one → one ≤ two → two < to → key routes one depth ≤ key routes two depth
+mono routes «from» to depth one two order low is high = elim (same_or_less one two is) [
+    | inl same ↦ grind only (same)
+    | inr less ↦ key_le (rest_at routes one depth) (rest_at routes two depth) (order one two low less high)
+  ]
+
+-- The routes of a range with the same next piece are in order after it.
+pub narrower : (routes : List Route) («from» to depth a z k : ℕ) → InOrder routes «from» to depth
+    → «from» ≤ a → z ≤ to → ((at : ℕ) → a ≤ at → at < z → key routes at depth ≡ k + 1)
+    → InOrder routes a z (depth + 1)
+narrower routes «from» to depth a z k order low high keys one two is less over =
+    subst (λ x. precedes x (rest_at routes two (depth + 1)) ≡ true) (sym (next routes one depth))
+      (subst (λ y. precedes (drop 1 (rest_at routes one depth)) y ≡ true) (sym (next routes two depth))
+        (tails (rest_at routes one depth) (rest_at routes two depth) k
+          (keys one is (grind only (less, over))) (keys two (grind only (is, less)) over)
+          (order one two (grind only (low, is)) less (grind only (over, high)))))
+
+-- What is found in a part of a range is found in all of it, if nothing before that part fits.
+abbrev pub Same : List Route → (a z depth : ℕ) → (path after : List ℕ) → Type 0
+Same routes a z depth path after =
+    (at : ℕ) → a ≤ at → at < z → has_path (rest_at routes at depth) path ≡ has_path (rest_at routes at (depth + 1)) after
+
+pub both : (routes : List Route) (a b c depth : ℕ) (path : List ℕ)
+    → HasNone routes a b depth path → HasNone routes b c depth path → HasNone routes a c depth path
+both routes a b c depth path one two at low high = by_cases (ltb at b) refl
+  where
+    by_cases : (is : Bool) → ltb at b ≡ is → has_path (rest_at routes at depth) path ≡ false
+    by_cases true is = one at low (grind (is))
+    by_cases false is = two at (grind (is)) high
+
+pub none_there : (routes : List Route) (a z depth : ℕ) (path after : List ℕ)
+    → Same routes a z depth path after → HasNone routes a z (depth + 1) after → HasNone routes a z depth path
+none_there routes a z depth path after same none at low high = same at low high ∙ none at low high
+
+pub widen : (routes : List Route) («from» to a z depth : ℕ) (path after : List ℕ) (at : ℕ)
+    → «from» ≤ a → z ≤ to → HasNone routes «from» a depth path → Same routes a z depth path after
+    → IsFirst routes a z (depth + 1) after (Some at) → IsFirst routes «from» to depth path (Some at)
+widen routes «from» to a z depth path after at low high before same found =
+    (grind only (low, found.0), grind only (high, found.1), same at found.0 found.1 ∙ found.2,
+      both routes «from» a at depth path before
+        λ other is less. same other is (grind only (less, found.1)) ∙ found.3 other is less)

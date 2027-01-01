@@ -1,0 +1,13 @@
+-- What a client can rely on. These follow from the contract of `persistence`.
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.rattle_http_rules.specs use goes_on, tells_close, tells_keep_alive
+from Rattle.rattle_http_rules.types use answer-Answer as Answer
+from std.Bool use false, true
+
+-- A client of HTTP/1.1 is told when the connection ends, unless another protocol takes it over.
+pub close_is_told : (it : Answer) → goes_on it ≡ false → it.is_to_http_10 ≡ false → it.is_switching ≡ false → tells_close it ≡ true
+close_is_told it ends http_11 stays = grind (ends, http_11, stays)
+
+-- A client of HTTP/1.0 is told when it goes on.
+pub keep_alive_is_told : (it : Answer) → goes_on it ≡ true → it.is_to_http_10 ≡ true → tells_keep_alive it ≡ true
+keep_alive_is_told it goes http_10 = grind (goes, http_10)
