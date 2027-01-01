@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The server that server/tests/against_axum.rs compares with axum, built by Rattle. Run that test with
+# SERVER set to this program's path.
+rattle_binary(
+    name = "oracle_http_server",
+    cc_deps = [],
+    proved = False,
+    root = "src/main.rs",
+    deps = [
+        "//:rattle_http",
+        "@rattle_futures//:rattle_futures",
+        "@rattle_httpcore//:rattle_httpcore",
+        "@rattle_json//:rattle_json",
+        "@rattle_rt//:rattle_rt",
+        "@rattle//library/std",
+    ],
+)

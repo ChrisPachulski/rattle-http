@@ -1,0 +1,22 @@
+# rattle_http on rattle_rt, as a program, and its comparison with axum on tokio over sockets.
+[package]
+name = "oracle_http_server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "oracle_http_server"
+path = "../src/main.rs"
+
+[dependencies]
+rattle_futures = { path = "../../../rattle-futures" }
+rattle_http = { path = "../.." }
+rattle_httpcore = { path = "../../../rattle-httpcore" }
+rattle_json = { path = "../../../rattle-json" }
+rattle_rt = { path = "../../../rattle-rt" }
+
+[dev-dependencies]
+axum = "=0.8.9"
+oracle_http = { path = ".." }
+tokio = { version = "=1.54.1", features = ["full"] }

@@ -1,0 +1,13 @@
+[package]
+name = "bench_http"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+rattle_http = { path = ".." }
+rattle_futures = { path = "../../rattle-futures" }
+rattle_json = { path = "../../rattle-json" }
+rattle_rt = { path = "../../rattle-rt" }

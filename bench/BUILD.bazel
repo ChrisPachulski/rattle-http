@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "bench_http",
+    cc_deps = [],
+    o3 = True,
+    proved = False,
+    deps = [
+        "//:rattle_http",
+        "@rattle_futures//:rattle_futures",
+        "@rattle_json//:rattle_json",
+        "@rattle_rt//:rattle_rt",
+        "@rattle//library/std",
+    ],
+)

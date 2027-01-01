@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "rattle_http",
+    proved = False,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle_futures//:rattle_futures",
+        "@rattle_httpcore//:rattle_httpcore",
+        "@rattle_json//:rattle_json",
+        "@rattle_rt//:rattle_rt",
+        "@rattle//library/std",
+    ],
+)
+
+# Runs the crate's #[test] functions.
+rattle_test(
+    name = "rattle_http_test",
+    cc_deps = [],
+    crate = ":rattle_http",
+    proved = False,
+)

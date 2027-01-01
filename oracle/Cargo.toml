@@ -1,0 +1,35 @@
+# Compares rattle_http with axum. Needs crates.io; not part of the library.
+[package]
+name = "oracle_http"
+version = "0.1.0"
+edition = "2024"
+publish = false
+# src/main.rs belongs to the package in server/.
+autobins = false
+
+[workspace]
+members = [".", "server"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+axum = "=0.8.9"
+bytes = "=1.12.0"
+futures-util = "=0.3.34"
+http = "=1.4.2"
+http-body = "=1.1.0"
+http-body-util = "=0.1.5"
+# What is under axum: rattle_http follows this version, and later ones answer some requests differently.
+hyper = "=1.10.1"
+hyper-util = "=0.1.20"
+rattle_futures = { path = "../../rattle-futures" }
+rattle_http = { package = "rattle_http-on-tokio", path = "http-on-tokio" }
+rattle_httpcore = { path = "../../rattle-httpcore" }
+rattle_json = { path = "../../rattle-json" }
+rattle_rt = { package = "rattle_rt-on-tokio", path = "rt-on-tokio" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.54.1", features = ["full", "test-util"] }
+tower = { version = "=0.5.3", features = ["util"] }
+tower-http = { version = "=0.7.1", features = ["cors", "fs", "timeout"] }

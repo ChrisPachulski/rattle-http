@@ -1,0 +1,39 @@
+module(name = "rattle_http")
+
+# The Rattle toolchain: set this to your checkout's rattle folder.
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+# Sibling libraries, checked out next to this folder. Bazel reads overrides from the root module only, so
+# the ones that only a dependency uses are here too.
+bazel_dep(name = "rattle_futures")
+local_path_override(
+    module_name = "rattle_futures",
+    path = "../rattle-futures",
+)
+
+bazel_dep(name = "rattle_httpcore")
+local_path_override(
+    module_name = "rattle_httpcore",
+    path = "../rattle-httpcore",
+)
+
+bazel_dep(name = "rattle_json")
+local_path_override(
+    module_name = "rattle_json",
+    path = "../rattle-json",
+)
+
+local_path_override(
+    module_name = "rattle_os",
+    path = "../rattle-os",
+)
+
+bazel_dep(name = "rattle_rt")
+local_path_override(
+    module_name = "rattle_rt",
+    path = "../rattle-rt",
+)

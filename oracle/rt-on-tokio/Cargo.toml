@@ -1,0 +1,17 @@
+# tokio under the crate name rattle_rt. The comparison runs rattle_http on it beside axum, so that both are on
+# the same runtime with the same paused clock.
+[package]
+name = "rattle_rt-on-tokio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+futures-util = "=0.3.34"
+rattle_futures = { path = "../../../rattle-futures" }
+tokio = { version = "=1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "=0.7.20", features = ["io", "rt"] }

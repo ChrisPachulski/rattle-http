@@ -1,0 +1,16 @@
+# The sources of rattle_http, on tokio in place of rattle_rt.
+[package]
+name = "rattle_http-on-tokio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "rattle_http"
+path = "../../src/lib.rs"
+
+[dependencies]
+rattle_futures = { path = "../../../rattle-futures" }
+rattle_httpcore = { path = "../../../rattle-httpcore" }
+rattle_json = { path = "../../../rattle-json" }
+rattle_rt = { package = "rattle_rt-on-tokio", path = "../rt-on-tokio" }
