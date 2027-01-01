@@ -32,19 +32,25 @@ on the sibling libraries below.
 It is for x86-64 Linux, like [Rattle](https://github.com/anthropics/rattle) itself. In `MODULE.bazel`:
 
 ```starlark
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "/path/to/rattle/rattle")
+
 bazel_dep(name = "rattle_http")
-git_override(
-    module_name = "rattle_http",
-    remote = "https://github.com/ChrisPachulski/rattle-http.git",
-    branch = "main",  # or pin it: commit = "..."
-)
+[
+    git_override(
+        module_name = "rattle_" + name,
+        remote = "https://github.com/ChrisPachulski/rattle-" + name + ".git",
+        branch = "main",  # or pin each: commit = "..."
+    )
+    for name in ["http", "futures", "httpcore", "json", "os", "rt"]
+]
 ```
 
-and in `BUILD.bazel`, `"@rattle_http//:rattle_http"` among the `deps`. Bazel reads overrides only from the module that you build, so yours
-needs the same for `rattle_futures`, `rattle_httpcore`, `rattle_json`, `rattle_os` and `rattle_rt` (the repositories have a `-` for the
-`_`), and one for `rattle`, as in this repository's `MODULE.bazel`. Change the path of `rattle` to your checkout of it, with its compiler built.
+and in `BUILD.bazel`, `"@rattle_http//:rattle_http"` among the `deps`. The list names the libraries below this one
+too, since Bazel reads overrides only from the module that you build. `rattle` is the `rattle/` folder of a checkout of Rattle whose compiler
+is built.
 
-With cargo, from a checkout that has those five beside it: `rattle_http = { path = "../rattle-http" }`.
+With cargo, clone those six repositories into one folder: `rattle_http = { path = "../rattle-http" }`.
 
 The example names `rattle_rt` too, so it needs that as a dependency of its own: `"@rattle_rt//:rattle_rt"` in `deps`, or
 `rattle_rt = { path = "../rattle-rt" }` with cargo.
